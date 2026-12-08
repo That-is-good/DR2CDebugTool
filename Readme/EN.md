@@ -132,7 +132,7 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
   - **"Clone"**: duplicates selected entities at their current positions (if the type supports it).  
   - **"Destroy"**: completely removes entities.  
   - **"Set as Player Entity"**: sets the selected entity as the current player entity.  
-  - **"New Entity…"**: spawns a new entity at the mouse position. The dialog shows sprite thumbnails or a weapon list grouped by category (Human / Zombie / Item / Projectile / Furniture / Pickup / Weapon / Vehicle / Special Pickup), and lets you set hitpoints, amount/loot and vehicle attributes directly, so no further editing is needed after spawning.  
+  - **"New Entity…"**: spawns a new entity at the mouse position. The dialog shows sprite thumbnails or a weapon list grouped by category (Human / Zombie / Item / Projectile / Furniture / Pickup / Weapon / Vehicle / Special Pickup), and lets you set hitpoints, amount/loot and vehicle attributes directly, so no further editing is needed after spawning. When creating a **human**, the "Template" selector can copy any existing character (name, perk, stats, resources, weapons and script slots) instead of spawning a random one.  
 
     ![New Entity Dialog](new_entity.png)
 
@@ -153,9 +153,12 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
 - Storage weapon slots are arranged as button + quantity spin box pairs. Click the button to choose a weapon ID, and use the spin box to adjust the quantity (range 0–999).
 
 ### Script Console
-- In the command input box at the bottom of the "Global" tab, enter an in-game script command (e.g. `spawn`) and press Enter to send it.  
-- Because the game supports UTF-8, commands may contain Unicode characters (the game's built-in console cannot input such characters).  
-- The execution result (success/failure) is shown in the status bar.
+- In the command input box at the bottom of the "Global" tab, enter DeathForth code (e.g. `spawn ...`) and press Enter to send it.
+- Because the game supports UTF-8, commands may contain Unicode characters (the game's built-in console cannot input such characters).
+- The output panel above the input echoes every sent command and whether it was accepted; the script's own output still appears in the game's console.
+- `↑` / `↓` browse command history, `Tab` completes word names from the game's `deathforth/*.df` (and mod `.df`) scripts, and the text above the caret is completed in place.
+- Built-in commands (prefixed with `/`, never sent to the game): `/help [keyword]` searches both kinds (native words are marked callable, script words show file/line), `/words [keyword]` lists script words only, `/native [keyword]` lists native words only, `/history` shows this session's commands, `/clear` empties the output panel.
+- Native words come from `prog.exe`'s registration table and are callable directly. Script words come from `.df` files; only words in the root namespace can be typed directly — internal words (blurb/event scripts) will report `not found`, which is expected. Tab completion prefers native words.
 
 ---
 

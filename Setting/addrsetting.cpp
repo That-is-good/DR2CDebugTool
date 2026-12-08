@@ -61,6 +61,10 @@ void AddrSetting::RefreshText(){
 
     ui->SaveReportcheckBox->setChecked(SaveSheetReport);
 
+    ui->KeepActivecheckBox->setChecked(KeepGameActive);
+
+    ui->WorldInteractioncheckBox->setChecked(WorldInteraction);
+
     // 设置语言选择框
     for (int i = 0; i < ui->LanguagecomboBox->count(); ++i) {
         if (ui->LanguagecomboBox->itemData(i).toString() == m_language) {
@@ -80,6 +84,10 @@ void AddrSetting::AppliedSetting(){
     UpdateFrequency = ui->UpdateSpinBox->value();
 
     SaveSheetReport = ui->SaveReportcheckBox->isChecked();
+
+    KeepGameActive = ui->KeepActivecheckBox->isChecked();
+
+    WorldInteraction = ui->WorldInteractioncheckBox->isChecked();
 
     m_language = ui->LanguagecomboBox->currentData().toString();
 }
@@ -105,6 +113,8 @@ void AddrSetting::saveToFile(const QString &filePath) const
     root["UpdateFrequency"] = UpdateFrequency;
     root["Language"]        = m_language;
     root["SaveSheetReport"] = SaveSheetReport;
+    root["KeepGameActive"]  = KeepGameActive;
+    root["WorldInteraction"] = WorldInteraction;
 
     QJsonDocument doc(root);
     QFile file(filePath);
@@ -139,6 +149,10 @@ void AddrSetting::loadFromFile(const QString &filePath)
     UpdateFrequency = static_cast<quint16>(root.value("UpdateFrequency").toInt(500));
 
     SaveSheetReport = root.value("SaveSheetReport").toBool(false);
+
+    KeepGameActive = root.value("KeepGameActive").toBool(true);
+
+    WorldInteraction = root.value("WorldInteraction").toBool(false);
 
     m_language = root.value("Language").toString("sys");
 

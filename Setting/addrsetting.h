@@ -23,6 +23,10 @@ public:
     quint16 GetUpdateFrequency();
     // 附加时是否把图集还原报告写入程序目录（排查 mod 图集用，默认关闭）
     bool GetSaveSheetReport() const { return SaveSheetReport; }
+    // 附加后是否阻止游戏失焦暂停
+    bool GetKeepGameActive() const { return KeepGameActive; }
+    // 是否启用世界交互覆盖层（悬停高亮 / 拖拽）
+    bool GetWorldInteraction() const { return WorldInteraction; }
 
     // 配置文件保存/读取
     void saveToFile(const QString &filePath) const;
@@ -46,6 +50,10 @@ private:
     quint16 UpdateFrequency = 500;
 
     bool SaveSheetReport = false;
+
+    bool KeepGameActive = true;
+
+    bool WorldInteraction = false;
 
     QString m_language = "sys";
 

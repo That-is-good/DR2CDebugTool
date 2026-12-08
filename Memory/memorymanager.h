@@ -95,6 +95,8 @@ public:
     quint64 CreateWeaponEntity(qint32 weaponId) const;
     bool SwitchActiveTileLayer(quint8) const;
     bool SetCurrentPlayerThing(quint64) const;
+    // 附加后是否阻止“游戏失焦自动暂停”
+    bool SetFocusKeep(bool enable) const;
 
     // 世界交互（悬停 / 拖拽）
     bool hoverThing(int mouseX, int mouseY, int clientWidth, int clientHeight,

@@ -29,6 +29,9 @@ struct SpawnRequest {
     qint32 weaponId = -1;
     quint32 aiState = 0;
 
+    // 人类模板：新建人类时从该实体复制角色数据与外观；0 表示随机生成
+    quint32 templateThingAddr = 0;
+
     // 用户是否改动过对应分组；新建时未改动的分组不写回，保留游戏默认值
     bool amountDirty = false;
     bool lootDirty = false;
@@ -73,6 +76,7 @@ private:
     void buildUi();
     void populateCategories();
     void populateScripts();
+    void populateHumanTemplates();
     void populateGrid(int sheetIndex);
     void populateWeapons();
     void updatePreview();
@@ -111,6 +115,10 @@ private:
     QComboBox *m_cyoaCombo = nullptr;
     QComboBox *m_eventsCombo = nullptr;
     QComboBox *m_actionCombo = nullptr;
+
+    // 人类模板（仅新建人类时显示）
+    QWidget *m_humanBox = nullptr;
+    QComboBox *m_humanTemplateCombo = nullptr;
 
     // 拾取物：数量 / 战利品
     QWidget *m_lootBox = nullptr;

@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <csetjmp>
 #include <cstdint>
 #include <cstdio>
@@ -26,7 +27,49 @@ bool EnsureLayoutResolved();
 
 bool g_stop = false;
 HANDLE g_mutex = nullptr;
-HINSTANCE g_instance = nullptr;
+
+bool g_focusFilterInstalled = false;
+std::atomic<std::uint32_t> g_keepFocus{0}; // 由 SetFocusKeep 命令控制
+
+// SDL 事件开头布局：type(4) timestamp(4) windowID(4) window.event(1)。
+// SDL_WINDOWEVENT = 0x200，SDL_WINDOWEVENT_FOCUS_LOST = 13。
+// 游戏在收到失焦事件时会把一个“窗口是否聚焦”的全局标志清零，主循环据此暂停。
+// 开关打开时把失焦事件改写成 SDL_WINDOWEVENT_NONE，游戏会直接忽略，从而不再自动暂停。
+int __cdecl FocusEventWatch(void *, void *event)
+{
+    if (g_keepFocus.load(std::memory_order_relaxed) == 0)
+        return 1;
+    unsigned char *bytes = static_cast<unsigned char *>(event);
+    if (!bytes)
+        return 1;
+    std::uint32_t type = 0;
+    std::memcpy(&type, bytes, sizeof(type));
+    if (type == 0x200u && bytes[12] == 13)
+        bytes[12] = 0;
+    return 1;
+}
+
+// 注入时游戏已经加载了 SDL2，直接注册一个事件监听即可，不改游戏代码
+void EnsureFocusFilter()
+{
+    if (g_focusFilterInstalled)
+        return;
+    HMODULE sdl = GetModuleHandleA("SDL2.dll");
+    if (!sdl)
+        return;
+    using AddEventWatchFn =
+        int (__cdecl *)(int (__cdecl *)(void *, void *), void *);
+    FARPROC raw = GetProcAddress(sdl, "SDL_AddEventWatch");
+    if (!raw)
+        return;
+    // 直接 reinterpret_cast 会触发 -Wcast-function-type（FARPROC 是 stdcall 无参原型），
+    // 这里按指针宽度原样拷贝到目标函数指针，避免类型告警
+    AddEventWatchFn addWatch = nullptr;
+    static_assert(sizeof(addWatch) == sizeof(raw), "函数指针宽度不一致");
+    std::memcpy(&addWatch, &raw, sizeof(raw));
+    addWatch(FocusEventWatch, nullptr);
+    g_focusFilterInstalled = true;
+}
 
 LayoutInfo g_layout{};
 std::uint32_t g_moduleBase = 0;
@@ -195,7 +238,7 @@ bool EnsureLayoutResolved()
 template <typename T>
 bool ReadStruct(const std::uint8_t *payload, std::uint32_t size, T *value)
 {
-    if (!value || size < sizeof(T))
+    if (!payload || !value || size < sizeof(T))
         return false;
     std::memcpy(value, payload, sizeof(T));
     return true;
@@ -487,6 +530,16 @@ std::uint32_t HandleDragEnd(const std::uint8_t *payload, std::uint32_t size)
     return static_cast<std::uint32_t>(Status::Ok);
 }
 
+std::uint32_t HandleSetFocusKeep(const std::uint8_t *payload, std::uint32_t size)
+{
+    FocusKeepRequest request{};
+    if (!ReadStruct(payload, size, &request))
+        return static_cast<std::uint32_t>(Status::BadRequest);
+    g_keepFocus.store(request.enable != 0 ? 1u : 0u, std::memory_order_relaxed);
+    EnsureFocusFilter();
+    return static_cast<std::uint32_t>(Status::Ok);
+}
+
 // ---------------------------------------------------------------------------
 // 管道服务
 // ---------------------------------------------------------------------------
@@ -533,6 +586,8 @@ std::uint32_t Dispatch(std::uint16_t command, const std::uint8_t *payload,
         return HandleDragMove(payload, size);
     case Command::DragEnd:
         return HandleDragEnd(payload, size);
+    case Command::SetFocusKeep:
+        return HandleSetFocusKeep(payload, size);
     case Command::Shutdown:
         g_stop = true;
         return static_cast<std::uint32_t>(Status::Ok);
@@ -652,10 +707,8 @@ DWORD WINAPI ServerThread(LPVOID)
 
 } // namespace
 
-void StartServer(HINSTANCE instance)
+void StartServer()
 {
-    g_instance = instance;
-
     wchar_t mutexName[64] = L"Global\\DR2CTool_";
     AppendUnsigned(mutexName, std::wcslen(mutexName), 64,
                    static_cast<unsigned>(GetCurrentProcessId()));
@@ -668,6 +721,7 @@ void StartServer(HINSTANCE instance)
     }
 
     AddVectoredExceptionHandler(1, GuardHandler);
+    EnsureFocusFilter();
 
     HANDLE thread = CreateThread(nullptr, 0, ServerThread, nullptr, 0, nullptr);
     if (thread)

@@ -1405,6 +1405,20 @@ bool MemoryManager::dragEnd(quint64 thingAddress) const
     return status == static_cast<quint32>(dr2c::Status::Ok);
 }
 
+bool MemoryManager::SetFocusKeep(bool enable) const
+{
+    if (!m_pipe)
+        return false;
+    dr2c::FocusKeepRequest request{};
+    request.enable = enable ? 1u : 0u;
+    QByteArray payload(reinterpret_cast<const char *>(&request), sizeof(request));
+    quint32 status = 0;
+    if (!sendRequest(static_cast<quint16>(dr2c::Command::SetFocusKeep), payload,
+                     nullptr, &status))
+        return false;
+    return status == static_cast<quint32>(dr2c::Status::Ok);
+}
+
 quint64 MemoryManager::gameWindowHandle() const
 {
 #ifdef Q_OS_WIN

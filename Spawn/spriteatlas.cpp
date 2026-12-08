@@ -749,6 +749,20 @@ QPixmap SpriteAtlas::pixmap(quint32 spriteId, int boxSize) const
     return result;
 }
 
+// 取原始帧图像（不含棋盘格底），供地图实体图标等需要透明背景的场景使用
+QImage SpriteAtlas::spriteImage(quint32 spriteId) const
+{
+    int sheetIndex = -1;
+    int frameIndex = -1;
+    if (!locate(spriteId, &sheetIndex, &frameIndex))
+        return QImage();
+    loadSheetImage(sheetIndex);
+    const SpriteSheet &sheet = m_sheets.at(sheetIndex);
+    if (sheet.image.isNull())
+        return QImage();
+    return frameImage(sheet, frameIndex);
+}
+
 QString SpriteAtlas::describe(quint32 spriteId) const
 {
     int sheetIndex = -1;

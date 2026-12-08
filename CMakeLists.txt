@@ -31,6 +31,8 @@ qt_add_executable(DR2CDebugTool
     Setting/addrsetting.h
     Setting/addrsetting.cpp
     Setting/addrsetting.ui
+    Console/dfwordindex.h
+    Console/dfwordindex.cpp
     resource.qrc
 
 )

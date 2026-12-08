@@ -44,6 +44,7 @@ public:
 
     qint32 maxThings() const { return THING_LENGTH; }
     qint32 maxCharacters() const { return CHARACTER_LENGTH;}
+    quint32 characterSize() const { return CHARACTER_SIZE; }
 
     quint64 calcCharacterAddress(qint32) const;
 

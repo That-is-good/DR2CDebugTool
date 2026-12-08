@@ -51,6 +51,8 @@ public:
 
     bool locate(quint32 spriteId, int *sheetIndex, int *frameIndex) const;
     QPixmap pixmap(quint32 spriteId, int boxSize) const;
+    // 原始帧图像（已按 alpha 二次裁剪，空帧/未知 id 返回空 QImage），不带棋盘格背景
+    QImage spriteImage(quint32 spriteId) const;
     QString describe(quint32 spriteId) const;
 
     static QImage frameImage(const SpriteSheet &sheet, int frameIndex);

@@ -1,0 +1,312 @@
+#include "dfwordindex.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+
+namespace {
+
+// 取定义行里的括号签名，兼容 "( a b -- c )" 与 "args( id )"
+QString signatureOf(const QString &line)
+{
+    const int open = line.indexOf(QLatin1Char('('));
+    if (open < 0)
+        return QString();
+    const int close = line.indexOf(QLatin1Char(')'), open + 1);
+    if (close < 0)
+        return line.mid(open).trimmed();
+    return line.mid(open, close - open + 1).trimmed();
+}
+
+// 去掉注释前缀并截断，避免把整行长注释塞进帮助输出
+QString cleanDoc(const QString &comment)
+{
+    QString text = comment.trimmed();
+    if (text.startsWith(QLatin1String("//")))
+        text = text.mid(2);
+    else if (!text.isEmpty() && text.at(0) == QLatin1Char('\\'))
+        text = text.mid(1);
+    text = text.trimmed();
+    if (text.size() > 140)
+        text = text.left(137) + QLatin1String("...");
+    return text;
+}
+
+// 按空白切分（.df 里常用制表符，不能用简单 split(' ')）
+QStringList fastTokens(const QString &line)
+{
+    QStringList tokens;
+    int i = 0;
+    while (i < line.size()) {
+        while (i < line.size() && line.at(i).isSpace())
+            ++i;
+        const int start = i;
+        while (i < line.size() && !line.at(i).isSpace())
+            ++i;
+        if (i > start)
+            tokens.append(line.mid(start, i - start));
+    }
+    return tokens;
+}
+
+// 判断 exe 字符串池里的一个字节串是否像 DeathForth 词名
+bool isNativeName(const QByteArray &raw)
+{
+    if (raw.size() < 2 || raw.size() > 32)
+        return false;
+    for (char ch : raw) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c < 0x21 || c > 0x7e)
+            return false;
+        if (!std::isalnum(c)
+            && !std::strchr("_.!?+*/@#$%<>=&|~^-,", ch))
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+void DfWordIndex::rebuild(const QString &gameDir)
+{
+    m_words.clear();
+    m_index.clear();
+    m_natives.clear();
+    m_nativeSet.clear();
+    m_fileCount = 0;
+    m_gameDir = gameDir;
+
+    if (gameDir.isEmpty())
+        return;
+
+    loadNativeWords(gameDir);
+
+    const QDir root(gameDir);
+    // deathforth 是游戏脚本本体，mods 里的 .df 可能新增或覆盖词
+    for (const char *sub : {"deathforth", "mods"}) {
+        const QString path = root.filePath(QString::fromLatin1(sub));
+        if (!QFileInfo(path).isDir())
+            continue;
+        QDirIterator it(path, QStringList() << QStringLiteral("*.df"), QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString file = it.next();
+            scanFile(file, gameDir);
+        }
+    }
+
+    std::sort(m_words.begin(), m_words.end(), [](const DfWord &a, const DfWord &b) {
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+    m_index.clear();
+    for (int i = 0; i < m_words.size(); ++i)
+        m_index.insert(m_words.at(i).name, i);
+}
+
+void DfWordIndex::loadNativeWords(const QString &gameDir)
+{
+    QFile exe(QDir(gameDir).filePath(QStringLiteral("prog.exe")));
+    if (!exe.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray data = exe.readAll();
+    if (data.isEmpty())
+        return;
+
+    // 从 exe 的字符串池里截取三段词名表：
+    //   1) 引擎原语（:: :noname f! ...）
+    //   2) 游戏原生词（last-thing ... spawn ...）
+    //   3) 结构字段词（init sel wdup f! ... custom_retract）
+    auto collect = [&](const QByteArray &start, const QByteArray &end) {
+        int pos = data.indexOf(start);
+        if (pos < 0)
+            return;
+        int stop = data.indexOf(end, pos);
+        if (stop < 0)
+            stop = data.size();
+
+        const QByteArray zone = data.mid(pos, stop - pos);
+        for (const QByteArray &raw : zone.split('\0')) {
+            if (!isNativeName(raw))
+                continue;
+            const QString name = QString::fromLatin1(raw);
+            if (m_nativeSet.contains(name))
+                continue;
+            m_nativeSet.insert(name);
+            m_natives.append(name);
+        }
+    };
+
+    static const char engineStart[] = "::\0:noname\0f!\0i!\0c!\0";
+    static const char gameStart[] = "last-thing\0last-thing!\0list\0select\0spawn\0";
+    static const char fieldStart[] = "init\0sel\0wdup\0f!\0f@\0";
+
+    collect(QByteArray(engineStart, sizeof(engineStart) - 1),
+            QByteArrayLiteral("word_strvariable"));
+    collect(QByteArray(gameStart, sizeof(gameStart) - 1),
+            QByteArrayLiteral(".wielded_score"));
+    collect(QByteArray(fieldStart, sizeof(fieldStart) - 1),
+            QByteArrayLiteral("script_weapon_config"));
+
+    m_natives.sort(Qt::CaseInsensitive);
+}
+
+void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+
+    const QString text = QString::fromUtf8(file.readAll());
+    if (text.isEmpty())
+        return;
+    ++m_fileCount;
+
+    const QString rel = QDir(gameDir).relativeFilePath(path);
+    const QStringList lines = text.split(QLatin1Char('\n'));
+
+    QString pendingDoc;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString trimmed = lines.at(i).trimmed();
+        if (trimmed.isEmpty()) {
+            pendingDoc.clear();
+            continue;
+        }
+
+        // 定义前紧邻的单行注释
+        if (trimmed.startsWith(QLatin1Char('\\')) || trimmed.startsWith(QLatin1String("//"))) {
+            pendingDoc = trimmed;
+            continue;
+        }
+
+        // 词定义：": name ..."；":noname" 是匿名定义，跳过
+        if (trimmed.startsWith(QLatin1Char(':')) && trimmed.size() > 2
+            && !trimmed.startsWith(QLatin1String(":noname"))) {
+            int pos = 1;
+            while (pos < trimmed.size() && trimmed.at(pos).isSpace())
+                ++pos;
+            int end = pos;
+            while (end < trimmed.size() && !trimmed.at(end).isSpace()
+                   && trimmed.at(end) != QLatin1Char('(')
+                   && trimmed.at(end) != QLatin1Char(';'))
+                ++end;
+
+            const QString name = trimmed.mid(pos, end - pos);
+            if (!name.isEmpty()) {
+                DfWord word;
+                word.name = name;
+                word.file = rel;
+                word.line = i + 1;
+                word.signature = signatureOf(trimmed);
+                word.doc = cleanDoc(pendingDoc);
+                addWord(word);
+            }
+            pendingDoc.clear();
+            continue;
+        }
+
+        // 常量与枚举名也纳入索引，方便补全
+        if (trimmed.contains(QLatin1String("constant")) || trimmed.contains(QLatin1String("enum"))) {
+            const QStringList tokens = fastTokens(trimmed);
+            if (tokens.size() >= 2) {
+                const int constantAt = tokens.indexOf(QStringLiteral("constant"));
+                const int enumAt = tokens.indexOf(QStringLiteral("enum"));
+                QString name;
+                if (constantAt >= 1 && constantAt + 1 < tokens.size())
+                    name = tokens.at(constantAt + 1);
+                else if (enumAt >= 0 && enumAt + 1 < tokens.size())
+                    name = tokens.at(enumAt + 1);
+
+                if (!name.isEmpty() && !name.at(0).isDigit()) {
+                    DfWord word;
+                    word.name = name;
+                    word.file = rel;
+                    word.line = i + 1;
+                    word.doc = cleanDoc(pendingDoc);
+                    addWord(word);
+                }
+            }
+        }
+        pendingDoc.clear();
+    }
+}
+
+void DfWordIndex::addWord(const DfWord &word)
+{
+    // 同名只保留首个定义：多数 .df 里后续只是重复声明，首个通常带注释
+    if (m_index.contains(word.name))
+        return;
+    m_index.insert(word.name, static_cast<int>(m_words.size()));
+    m_words.append(word);
+}
+
+QStringList DfWordIndex::nativeComplete(const QString &prefix, int limit) const
+{
+    QStringList result;
+    if (prefix.isEmpty())
+        return result;
+    for (const QString &name : m_natives) {
+        if (name.startsWith(prefix, Qt::CaseInsensitive)) {
+            result.append(name);
+            if (result.size() >= limit)
+                break;
+        }
+    }
+    return result;
+}
+
+QStringList DfWordIndex::nativeSearch(const QString &keyword, int limit) const
+{
+    QStringList result;
+    for (const QString &name : m_natives) {
+        if (keyword.isEmpty() || name.contains(keyword, Qt::CaseInsensitive)) {
+            result.append(name);
+            if (result.size() >= limit)
+                break;
+        }
+    }
+    return result;
+}
+
+QStringList DfWordIndex::complete(const QString &prefix, int limit) const
+{
+    // 原生词优先：它们一定能被 INTERPRET 调用
+    QStringList result = nativeComplete(prefix, limit);
+    if (prefix.isEmpty())
+        return result;
+
+    for (const DfWord &word : m_words) {
+        if (result.size() >= limit)
+            break;
+        if (m_nativeSet.contains(word.name))
+            continue;
+        if (word.name.startsWith(prefix, Qt::CaseInsensitive))
+            result.append(word.name);
+    }
+    return result;
+}
+
+QList<DfWord> DfWordIndex::search(const QString &keyword, int limit) const
+{
+    QList<DfWord> result;
+    if (keyword.isEmpty()) {
+        for (const DfWord &word : m_words) {
+            result.append(word);
+            if (result.size() >= limit)
+                break;
+        }
+        return result;
+    }
+
+    for (const DfWord &word : m_words) {
+        if (word.name.contains(keyword, Qt::CaseInsensitive)) {
+            result.append(word);
+            if (result.size() >= limit)
+                break;
+        }
+    }
+    return result;
+}

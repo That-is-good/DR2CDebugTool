@@ -43,6 +43,7 @@ enum class Command : std::uint16_t {
     DragEnd = 10,
     Shutdown = 11,
     DragMove = 12,
+    SetFocusKeep = 13,
 };
 
 enum class Status : std::uint32_t {
@@ -218,6 +219,12 @@ struct DragEndRequest {
 };
 
 #pragma pack(pop)
+
+// ---------------- SetFocusKeep ----------------
+// 附加后是否阻止“游戏失焦自动暂停”：1 开启，0 恢复游戏原本行为
+struct FocusKeepRequest {
+    std::uint32_t enable;
+};
 
 static_assert(sizeof(PacketHeader) == 20, "PacketHeader 必须为 20 字节");
 static_assert(sizeof(ReadRequest) == 12, "ReadRequest 必须为 12 字节");

@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -34,38 +35,42 @@ struct CategoryDef {
 
 const QVector<CategoryDef> &categories()
 {
+    // 物体只保留具体子类型，不再提供含糊的“物品”类别
     static const QVector<CategoryDef> defs = {
-        {SpawnDialog::tr("人类"),     1, -1},
-        {SpawnDialog::tr("僵尸"),     2, -1},
-        {SpawnDialog::tr("物品"),     3,  0},
-        {SpawnDialog::tr("抛射物"),   4, -1},
-        {SpawnDialog::tr("家具"),     5,  4},
-        {SpawnDialog::tr("拾取物"),   6,  2},
-        {SpawnDialog::tr("武器"),     7, -2},
-        {SpawnDialog::tr("车辆"),     8, 10},
-        {SpawnDialog::tr("特殊拾取"), 9,  6},
+        {SpawnDialog::tr("人类"),             1, -1},
+        {SpawnDialog::tr("僵尸"),             2, -1},
+        {SpawnDialog::tr("投掷物"),           4, -1},
+        {SpawnDialog::tr("家具"),             5,  4},
+        {SpawnDialog::tr("车辆"),             8, 10},
+        {SpawnDialog::tr("武器"),             7, -2},
+        {SpawnDialog::tr("掉落物（战利品）"), 6,  2},
+        {SpawnDialog::tr("特殊拾取"),         9,  6},
     };
     return defs;
 }
 
-// 现有实体 → 类别行。ty==3 时按子类型区分家具/拾取物/武器/车辆/特殊拾取。
+// 现有实体 → 类别行。ty==3 时按子类型区分家具/车辆/武器/掉落物/特殊拾取。
 int categoryRowForThing(const ThingData &th)
 {
     const int ty = th.type[0];
     const int sub = th.type[1];
     if (ty == 3) {
         switch (sub) {
-        case 0: return 4;
-        case 1: return 5;
-        case 2: return 6;
-        case 3: return 7;
-        case 4: return 8;
+        case 0: return 3; // 家具
+        case 1: return 6; // 掉落物（战利品）
+        case 2: return 5; // 武器
+        case 3: return 4; // 车辆
+        case 4: return 7; // 特殊拾取
         default: break;
         }
-        return 4;
+        return 3;
     }
-    if (ty >= 1 && ty <= 4)
-        return ty - 1; // 1→人类 2→僵尸 4→抛射物
+    if (ty == 1)
+        return 0;
+    if (ty == 2)
+        return 1;
+    if (ty == 4)
+        return 2;
     return 0;
 }
 
@@ -93,6 +98,7 @@ SpawnDialog::SpawnDialog(MemoryManager *memMgr,
     }
     populateCategories();
     populateScripts();
+    populateHumanTemplates();
 
     if (m_mode == Mode::Edit) {
         m_categoryList->setEnabled(false); // 修改时类型锁定
@@ -165,6 +171,38 @@ void SpawnDialog::buildUi()
     m_infoLabel->setWordWrap(true);
     m_infoLabel->setMinimumWidth(190);
     rightLayout->addWidget(m_infoLabel);
+
+    // 人类模板：新建人类时可以从现有角色复制，避免只能随机生成
+    m_humanBox = new QWidget(this);
+    auto *humanForm = new QFormLayout(m_humanBox);
+    humanForm->setContentsMargins(0, 0, 0, 0);
+    m_humanTemplateCombo = new QComboBox(m_humanBox);
+    m_humanTemplateCombo->setToolTip(
+        tr("选择现有角色作为模板：生成时复制其名字、特质、属性、资源和武器，"
+           "并沿用它的精灵图与 cyoa/events/action 脚本（可再手动修改）。"
+           "选“随机生成”则保持游戏默认行为。"));
+    humanForm->addRow(tr("生成模板"), m_humanTemplateCombo);
+    m_humanBox->setVisible(false);
+    rightLayout->addWidget(m_humanBox);
+    connect(m_humanTemplateCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        const quint32 addr = m_humanTemplateCombo->itemData(index).toUInt();
+        if (!addr || !m_gameData || !m_gameData->isAttached())
+            return;
+        const ThingData th = m_gameData->readThing(addr);
+        if (th.id == 0)
+            return;
+        if (th.spriteid != 0) {
+            m_spriteSpin->setValue(th.spriteid);
+            updatePreview();
+        }
+        // 同步模板的三个脚本槽（为 0 的槽保持“不修改”，沿用游戏默认）
+        if (th.cyoa != 0)
+            setScriptComboValue(m_cyoaCombo, th.cyoa);
+        if (th.events != 0)
+            setScriptComboValue(m_eventsCombo, th.events);
+        if (th.action != 0)
+            setScriptComboValue(m_actionCombo, th.action);
+    });
 
     auto *form = new QFormLayout();
     m_spriteSpin = new QSpinBox(this);
@@ -372,6 +410,42 @@ void SpawnDialog::populateScripts()
     }
 }
 
+// 人类模板列表：现有存活人类实体（ID 非 0），并尽量附上角色名
+void SpawnDialog::populateHumanTemplates()
+{
+    if (!m_humanTemplateCombo)
+        return;
+    m_humanTemplateCombo->clear();
+    m_humanTemplateCombo->addItem(tr("随机生成"), 0u);
+    if (!m_gameData || !m_gameData->isAttached())
+        return;
+
+    // 角色绑定的实体 ID 在 id[1]（Assign 写入的是 16 位 word，高位可能是残留）
+    QHash<quint32, QString> names;
+    for (const CharacterData &ch : m_gameData->readAllCharacters()) {
+        const QString name = ch.name.trimmed();
+        if (name.isEmpty())
+            continue;
+        const quint16 boundId = static_cast<quint16>(ch.id[1] & 0xFFFF);
+        if (boundId != 0)
+            names.insert(boundId, name);
+    }
+
+    int added = 0;
+    for (const ThingData &th : m_gameData->readAllThings()) {
+        if (th.id == 0 || th.type[0] != 1)
+            continue;
+        QString label = QStringLiteral("#%1").arg(th.id);
+        const QString name = names.value(th.id);
+        if (!name.isEmpty())
+            label += QLatin1Char(' ') + name;
+        label += tr("  (精灵 %1)").arg(th.spriteid);
+        m_humanTemplateCombo->addItem(label, th.addr);
+        if (++added >= 200)
+            break;
+    }
+}
+
 bool SpawnDialog::scriptValueFromCombo(QComboBox *combo, quint32 *value) const
 {
     if (!combo || !value)
@@ -457,8 +531,11 @@ void SpawnDialog::updateCategorySpecific()
     const bool loot = row >= 0 && row < defs.size() && defs.at(row).kind == 6;
     const bool vehicle = row >= 0 && row < defs.size() && defs.at(row).kind == 8;
     const bool zombie = row >= 0 && row < defs.size() && defs.at(row).kind == 2;
+    const bool human = row >= 0 && row < defs.size() && defs.at(row).kind == 1;
     m_lootBox->setVisible(loot);
     m_vehicleBox->setVisible(vehicle);
+    // 修改现有实体时不提供模板（避免把已存在的角色数据覆盖掉）
+    m_humanBox->setVisible(human && m_mode == Mode::Create);
 
     // AI 状态只有僵尸才真正生效，其它类型隐藏并清零
     m_aiLabel->setVisible(zombie);
@@ -659,6 +736,11 @@ void SpawnDialog::accept()
 
     m_request.spriteId = static_cast<quint32>(m_spriteSpin->value());
     m_request.hitpoints = m_hpSpin->value();
+    m_request.templateThingAddr = 0;
+    if (row >= 0 && row < defs.size() && defs.at(row).kind == 1
+        && m_mode == Mode::Create) {
+        m_request.templateThingAddr = m_humanTemplateCombo->currentData().toUInt();
+    }
     // AI 状态只有僵尸有效，其它类型一律写 0
     m_request.aiState = zombie ? static_cast<quint32>(m_aiSpin->value()) : 0u;
 

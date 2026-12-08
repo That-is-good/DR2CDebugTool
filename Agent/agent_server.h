@@ -6,12 +6,10 @@
 // Agent 管道服务的启动入口（由 DllMain 调用）。
 // ============================================================================
 
-#include <windows.h>
-
 namespace dr2c {
 
 // 创建进程级互斥体并启动管道服务线程；若已有实例则直接返回。
-void StartServer(HINSTANCE instance);
+void StartServer();
 
 } // namespace dr2c
 

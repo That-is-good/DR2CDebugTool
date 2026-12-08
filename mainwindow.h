@@ -48,6 +48,7 @@ class GameOverlay;
 #include "Spawn/spawndialog.h"
 #include "Delegates/spinboxdelegate.h"
 #include "WeaponDialog/weapondialog.h"
+#include "Console/dfwordindex.h"
 
 namespace Ui { class MainWindow; }
 
@@ -135,12 +136,19 @@ private:
     void setControlsEnabled(bool enabled);
     int selectedCharacterIndex() const;
 
+    // 脚本控制台
+    void consoleAppend(const QString &text, bool error = false);
+    void consoleEnsureWords();
+    void consoleHelp(const QString &keyword);
+    void consoleComplete();
+    void consoleHistoryStep(int step);
+    bool consoleRunBuiltin(const QString &line);
+
     // 实体以内存地址为唯一标识
     quint64 selectedEntityAddr() const;          // 当前选中实体地址
     QList<quint64> selectedEntityAddrs() const;  // 所有选中实体地址
     ThingData *thingByAddr(quint64 addr);        // 地址 → m_thingCache 实体
     void applyEntityFlagsToAddrs(const QList<quint64> &addrs, bool set, quint8 flag);
-    int iconIndexForThing(const ThingData &th) const;
     int regionContainingScenePos(const QPointF &scenePos) const;
     int regionFromScenePos(const QPointF &scenePos) const;
     QPointF clampEntityPos(const QGraphicsItem *item, const QPointF &scenePos, int region) const;
@@ -148,6 +156,8 @@ private:
     void moveEntityToScenePos(quint64 addr, const QPointF &scenePos);
     void openSpawnDialog(const QPointF &scenePos);
     void spawnFromRequest(const SpawnRequest &request, const QPointF &scenePos);
+    // 把模板人类的整个角色结构原始复制到新角色的槽位，再修正角色与实体的绑定字段
+    bool applyHumanTemplate(quint64 newThingAddr, quint64 srcThingAddr, quint32 newCharId);
     void RenderMapTileLayerAt(const QPointF &scenePos);
 
     bool isAttached() const;
@@ -160,7 +170,6 @@ private:
     SpriteAtlas *m_spriteAtlas;
     QTimer *m_refreshTimer;
     GameOverlay *m_overlay = nullptr;
-    QCheckBox *m_worldInteractionCheck = nullptr;
 
     QGraphicsScene *m_entityScene = nullptr;
     QVector<ThingData> m_thingCache;             // 固定大小实体池，下标即池索引
@@ -172,13 +181,14 @@ private:
     QVector<QGraphicsEllipseItem*> m_thingMarkers;
     QVector<QGraphicsRectItem*> m_playerMarkers;
     QGraphicsPixmapItem *m_leaderMarker = nullptr;
-    QVector<int> m_thingIconCache;               // 每个槽位当前图标索引
     QVector<quint64> m_thingImageAddrCache;
     QVector<quint8> m_thingImageTypeCache;
     QVector<quint8> m_thingImageSubTypeCache;
-    QVector<QPixmap> m_iconPixmaps;              // 图标磁盘加载缓存
+    QVector<quint16> m_thingImageSpriteCache;    // 精灵图 id 变化时重取图标
+    QPixmap m_itemPixmap;                        // 物体缺图/全透明时的兜底图标
+    QPixmap m_zombiePixmap;
+    QPixmap m_projectilePixmap;
     QVector<QPixmap> m_playerEntityPixmaps;
-    QVector<QPixmap> m_furniturePixmaps;
     QPixmap m_leaderPixmap;
     QGraphicsItemGroup *m_backgroundGroup = nullptr; // 区域背景/标签组
     QString m_layoutSignature;                   // 区域布局签名，变化时重建背景
@@ -202,6 +212,13 @@ private:
 
     QList<QString> resourceNames;
     QList<QString> statNames;
+
+    // 脚本控制台：DeathForth 词索引与命令历史（仅本次会话）
+    DfWordIndex m_dfWords;
+    QString m_dfWordDir;
+    QStringList m_cmdHistory;
+    int m_cmdHistoryPos = 0;
+    QString m_cmdHistoryDraft;
 
     bool m_updatingUI = false;
 };

@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>400</width>
-    <height>352</height>
+    <height>470</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -139,6 +139,49 @@
         </property>
         <property name="value">
          <number>255</number>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="BehaviorgroupBox">
+     <property name="title">
+      <string>附加行为</string>
+     </property>
+     <layout class="QVBoxLayout" name="verticalLayout_3">
+      <item>
+       <widget class="QCheckBox" name="WorldInteractioncheckBox">
+        <property name="text">
+         <string>世界交互（悬停/拖拽）</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="WorldInteractionHintLabel">
+        <property name="text">
+         <string>勾选后在游戏窗口上显示透明覆盖层：悬停高亮实体，按住左键拖动实体。</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="KeepActivecheckBox">
+        <property name="text">
+         <string>游戏失焦时不自动暂停</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="KeepActiveHintLabel">
+        <property name="text">
+         <string>附加后即使本工具获得焦点，游戏也继续运行，方便边看数据边调试。</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
         </property>
        </widget>
       </item>

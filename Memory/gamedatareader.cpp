@@ -6,6 +6,18 @@ static inline QString readFixedUtf8String(const quint8* src, int maxLen)
     return QString::fromUtf8(reinterpret_cast<const char*>(src), len);
 }
 
+// 从已读取的武器池缓冲里按结构体偏移取一个字段，越界时返回 false 并保留默认值。
+template <typename T>
+static bool readWeaponField(const quint8 *base, qint64 poolSize, qint64 recordOffset,
+                            quint32 fieldOffset, T &out)
+{
+    const qint64 pos = recordOffset + static_cast<qint64>(fieldOffset);
+    if (pos < 0 || pos + static_cast<qint64>(sizeof(T)) > poolSize)
+        return false;
+    std::memcpy(&out, base + pos, sizeof(T));
+    return true;
+}
+
 GameDataReader::GameDataReader(MemoryManager *memMgr, QObject *parent)
     : QObject(parent)
     , m_memMgr(memMgr)
@@ -411,6 +423,7 @@ CharacterData GameDataReader::readCharacter(qint32 index) const
 
     m_memMgr->readMemory(addr + 0x1F8, data.mod_flags, sizeof(qint32) * 2);
     m_memMgr->readMemory(addr + 0x288, data.resource, sizeof(qint32) * 8);
+    m_memMgr->read<quint8>(addr + 0x2AC, data.slotCount);
     m_memMgr->readMemory(addr + 0x2B0, data.weaponslots, sizeof(qint32) * 9);
 
     data.addr = addr;
@@ -455,6 +468,7 @@ QList<CharacterData> GameDataReader::readAllCharacters() const
         memcpy(&data.speed_bonus, p + 0x1F0, sizeof(float));
         memcpy(data.mod_flags, p + 0x1F8, sizeof(qint32) * 2);
         memcpy(data.resource, p + 0x288, sizeof(qint32) * 8);
+        data.slotCount = p[0x2AC];
         memcpy(data.weaponslots, p + 0x2B0, sizeof(qint32) * 9);
 
         data.addr = poolBase + static_cast<quint64>(i + 1) * CHARACTER_SIZE;
@@ -488,6 +502,7 @@ bool GameDataReader::writeCharacter(quint64 addr, const CharacterData &data)
 
     ok &= m_memMgr->writeMemory(addr + 0x1F8, data.mod_flags, sizeof(qint32) * 2);
     ok &= m_memMgr->writeMemory(addr + 0x288, data.resource, sizeof(qint32) * 8);
+    ok &= m_memMgr->write<quint8>(addr + 0x2AC, data.slotCount);
     ok &= m_memMgr->writeMemory(addr + 0x2B0, data.weaponslots, sizeof(qint32) * 9);
 
     return ok;
@@ -567,22 +582,34 @@ QVector<WeaponInfo> GameDataReader::readAllWeaponInfo() const
 
     const quint8 *base = reinterpret_cast<const quint8*>(pool.constData());
     for (qint32 i = 0; i < maxWeapons(); ++i) {
-        const char *namePtr = reinterpret_cast<const char*>(base + static_cast<qint64>(i) * WEAPON_SIZE);
+        const qint64 record = static_cast<qint64>(i) * WEAPON_SIZE;
+        const char *namePtr = reinterpret_cast<const char*>(base + record + WeaponField::Name);
         const qint64 len = qstrnlen(namePtr, 40);
-        if (len == 0) break;
+        if (len == 0) continue;
         const QString name = QString::fromUtf8(namePtr, static_cast<qint32>(len));
-        if (name == "UNDEFINED") break;
-
-        // WeaponPool[i] + 0xF4：CreateWeaponEntity 会把它写入实体 0x98
-        quint16 spriteId = 0;
-        const qint64 spriteOffset = static_cast<qint64>(i) * WEAPON_SIZE + 0xF4;
-        if (spriteOffset + static_cast<qint64>(sizeof(spriteId)) <= poolSize)
-            std::memcpy(&spriteId, base + spriteOffset, sizeof(spriteId));
+        if (name == "UNDEFINED") continue;
 
         WeaponInfo info;
         info.index = i;
         info.name = name;
-        info.spriteId = spriteId;
+        // 精灵 ID 在 +0x5C；+0xF4 是 melee_thrown_handler 函数指针，不能当精灵用
+        readWeaponField(base, poolSize, record, WeaponField::SpriteId, info.spriteId);
+        readWeaponField(base, poolSize, record, WeaponField::Power, info.power);
+        readWeaponField(base, poolSize, record, WeaponField::Cooldown, info.cooldown);
+        readWeaponField(base, poolSize, record, WeaponField::Knockback, info.knockback);
+        readWeaponField(base, poolSize, record, WeaponField::MeleeExtraHits, info.meleeExtraHits);
+        readWeaponField(base, poolSize, record, WeaponField::MeleeExtraChance, info.meleeExtraChance);
+        readWeaponField(base, poolSize, record, WeaponField::MeleeRange, info.meleeRange);
+        readWeaponField(base, poolSize, record, WeaponField::ShotPower, info.shotPower);
+        readWeaponField(base, poolSize, record, WeaponField::ShotKnockback, info.shotKnockback);
+        readWeaponField(base, poolSize, record, WeaponField::ShootThru, info.shootThru);
+        readWeaponField(base, poolSize, record, WeaponField::ShootThruScale, info.shootThruScale);
+        readWeaponField(base, poolSize, record, WeaponField::Reload, info.reload);
+        readWeaponField(base, poolSize, record, WeaponField::AmmoMax, info.ammoMax);
+        readWeaponField(base, poolSize, record, WeaponField::Projectiles, info.projectiles);
+        readWeaponField(base, poolSize, record, WeaponField::Revolver, info.revolver);
+        readWeaponField(base, poolSize, record, WeaponField::ShellCount, info.shellCount);
+        readWeaponField(base, poolSize, record, WeaponField::WielderHandler, info.wielderHandler);
         result.append(info);
     }
     return result;

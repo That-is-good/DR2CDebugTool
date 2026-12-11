@@ -8,6 +8,7 @@
 #include <QFormLayout>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QGraphicsRectItem>
@@ -502,6 +503,20 @@ void MainWindow::setupCharacterWeaponTable()
     QStandardItemModel *m = new QStandardItemModel(3, 3, this);
     m->setHorizontalHeaderLabels({tr("武器"), tr("数量"), tr("锁定")});
     ui->charaWeapontableView->setModel(m);
+
+    // 武器槽数量：对应原生 .carrying.slot_count!（CHARACTER + 0x2AC）
+    m_slotCountSpin = new QSpinBox(this);
+    m_slotCountSpin->setRange(0, 3);
+    m_slotCountSpin->setValue(3);
+    auto *slotRow = new QHBoxLayout;
+    slotRow->addWidget(new QLabel(tr("武器槽数量"), this));
+    slotRow->addWidget(m_slotCountSpin);
+    slotRow->addStretch();
+    if (auto *layer = qobject_cast<QVBoxLayout*>(ui->charaWeaponResourceLayer->layout()))
+        layer->insertLayout(1, slotRow);
+    connect(m_slotCountSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &MainWindow::onSlotCountChanged);
+
     for (int i = 0; i < 3; ++i) {
         QPushButton *btn = new QPushButton(tr("(空)"), this);
         int slotIndex = i;
@@ -754,6 +769,16 @@ void MainWindow::onCharacterWeaponChanged(const QModelIndex &topLeft, const QMod
     }
 }
 
+void MainWindow::onSlotCountChanged(int count)
+{
+    if (m_updatingUI || !isAttached()) return;
+    int i = selectedCharacterIndex();
+    if (i < 0 || i >= m_charCache.size()) return;
+    m_charCache[i] = m_gameData->modifyCharacter(i, [&](CharacterData &ch) {
+        ch.slotCount = static_cast<quint8>(qBound(0, count, 3));
+    });
+}
+
 void MainWindow::refreshCharacterData(int ci)
 {
     if (!isAttached() || ci < 0 || ci >= m_charCache.size()) return;
@@ -795,6 +820,8 @@ void MainWindow::refreshCharacterData(int ci)
         wpM->item(i, 1)->setText(QString::number(ch.weaponslots[i][0]));
         wpM->item(i, 2)->setCheckState(ch.weaponslots[i][2] ? Qt::Checked : Qt::Unchecked);
     }
+    if (m_slotCountSpin)
+        m_slotCountSpin->setValue(qBound(0, static_cast<int>(ch.slotCount), 3));
 
     m_updatingUI = false;
 }
@@ -806,7 +833,7 @@ void MainWindow::onWeaponButtonClicked(int charIndex, int slot)
     if (charIndex == -1) charIndex = selectedCharacterIndex();
     if (charIndex < 0 || charIndex >= m_charCache.size()) return;
 
-    WeaponDialog dlg(m_weaponNames, this);
+    WeaponDialog dlg(m_weaponNames, m_weaponInfos, m_spriteAtlas, this);
     if (dlg.exec() == QDialog::Accepted) {
         int wid = dlg.selectedWeaponIndex();
         if (wid < 0) return;
@@ -822,7 +849,7 @@ void MainWindow::onWeaponButtonClicked(int charIndex, int slot)
 void MainWindow::onStorageWeaponClicked(int slotIndex)
 {
     if (!isAttached()) return;
-    WeaponDialog dlg(m_weaponNames, this);
+    WeaponDialog dlg(m_weaponNames, m_weaponInfos, m_spriteAtlas, this);
     if (dlg.exec() == QDialog::Accepted) {
         int wid = dlg.selectedWeaponIndex();
         if (wid < 0) return;
@@ -2355,7 +2382,17 @@ void MainWindow::onRefreshTimer()
 void MainWindow::refreshAll()
 {
     if (!isAttached()) return;
-    m_weaponNames = m_gameData->readAllWeaponNames();
+    m_weaponInfos = m_gameData->readAllWeaponInfo();
+    // 名称按武器索引对齐：武器池中可能有空洞（脚本/代码直接注册的武器），
+    // 不能用列表位置代替索引，否则索引 287 这类武器会错位或丢失。
+    m_weaponNames.clear();
+    m_weaponNames.fill(QString(), m_gameData->maxWeapons());
+    for (const WeaponInfo &weapon : m_weaponInfos) {
+        if (weapon.index >= 0 && weapon.index < m_weaponNames.size())
+            m_weaponNames[weapon.index] = weapon.name;
+    }
+    if (m_weaponInfos.isEmpty())
+        m_weaponNames = m_gameData->readAllWeaponNames();
     onRefreshTimerChara();
     onRefreshTimerEntity();
     onRefreshTimerMission();

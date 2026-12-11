@@ -18,7 +18,8 @@ Each language version contains detailed feature descriptions, usage guides, proj
 ## ✨ Key Features
 
 - **Process Management** – enumerate system processes, filter by name/PID, attach/detach with one click; automatically detaches when the target process exits
-- **Character Editing** – modify 13 core attributes (base/temp/bonus + known flag), 8 resources, 3 weapon slots, health, speed, gender, pet, and status flags; party members are marked with **★** in the character drop-down
+- **Character Editing** – modify 13 core attributes (base/temp/bonus + known flag), 8 resources, weapon slot count (0–3) and slot contents (weapon ID, quantity, lock), health, speed, gender, pet, and status flags; party members are marked with **★** in the character drop-down
+- **Weapon Inspection** – the weapon picker shows the actual weapon sprite plus raw stats (shot power, cooldown, reload, capacity, penetration, projectiles, etc.) and calculated melee/ranged DPS; weapon entities spawned from the panel preview their real sprite
 - **Entity Visualization** – display entities as icons on a map grid; support select / zoom / pan modes; **drag‑and‑drop to move entities** (single or multi‑selection); right‑click menu offers:
   - Set as Center (target marker with yellow circle)
   - Flags (no collision, invisible, not drawn, no hit, no pickup, glow)
@@ -35,6 +36,8 @@ Each language version contains detailed feature descriptions, usage guides, proj
 🖼️ Screenshots
 
 ![Character Panel](./Readme/character.png)
+
+![Weapon Panel](./Readme/weapon.png)
 
 ![Entity Panel](./Readme/entity.png)
 

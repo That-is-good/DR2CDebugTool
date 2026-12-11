@@ -11,12 +11,54 @@
 
 class MemoryManager;
 
-// 武器池中的一项。spriteId 取自 WeaponPool[i] + 0xF4（CreateWeaponEntity 用它
-// 写入实体的 0x98 字段），可直接用于精灵图预览。
+// 武器结构体（步长 0x1C4）的字段偏移。来源为 prog.exe 中原生词注册表
+// （sub_4A93C0 的 98 个字段，类型标记 f=float / i=int32 / c=uint8 / h=指针）。
+// 统一放在这里，禁止在其他位置散落硬编码。
+namespace WeaponField {
+constexpr quint32 Name              = 0x000; // char[40]
+constexpr quint32 SpriteId          = 0x05C; // uint16
+constexpr quint32 Cooldown          = 0x084; // float
+constexpr quint32 MeleeRange        = 0x0B0; // float
+constexpr quint32 MeleeExtraChance  = 0x0B8; // float
+constexpr quint32 MeleeExtraHits    = 0x0FC; // uint8
+constexpr quint32 WielderHandler    = 0x0F8; // uint32 自定义开火脚本指针
+constexpr quint32 ShootThru         = 0x118; // float
+constexpr quint32 Power             = 0x11C; // float
+constexpr quint32 Knockback         = 0x124; // float
+constexpr quint32 ShotKnockback     = 0x12C; // float
+constexpr quint32 AmmoMax           = 0x150; // int32
+constexpr quint32 Projectiles       = 0x168; // uint8
+constexpr quint32 Revolver          = 0x169; // uint8
+constexpr quint32 ShellCount        = 0x16A; // uint8
+constexpr quint32 ShotPower         = 0x170; // float
+constexpr quint32 Reload            = 0x174; // float
+constexpr quint32 ShootThruScale    = 0x1A4; // float（skill_shoot_thru_scale）
+}
+
+// 武器池中的一项。spriteId 取自 WeaponPool[i] + 0x5C（InitWeaponThing 用它
+// 写入实体 0xD8 字段），可直接用于精灵图预览。
 struct WeaponInfo {
     qint32 index = 0;
     QString name;
     quint16 spriteId = 0;
+
+    // 属性（偏移见 WeaponField）
+    float power = 0.0f;              // +0x11C 近战伤害缩放
+    float cooldown = 0.0f;           // +0x084 攻击冷却（秒）
+    float knockback = 0.0f;          // +0x124 击退力
+    quint8 meleeExtraHits = 0;       // +0x0FC 群体攻击额外目标数
+    float meleeExtraChance = 0.0f;   // +0x0B8 群体攻击概率
+    float meleeRange = 0.0f;         // +0x0B0 攻击范围（命中半径）
+    float shotPower = 0.0f;          // +0x170 射击威力
+    float shotKnockback = 0.0f;      // +0x12C 射击击退
+    float shootThru = 0.0f;          // +0x118 普通穿透
+    float shootThruScale = 0.0f;     // +0x1A4 线性穿透缩放（属性按 1 计）
+    float reload = 0.0f;             // +0x174 换弹时间（秒）
+    qint32 ammoMax = 0;              // +0x150 弹匣容量
+    quint8 projectiles = 0;          // +0x168 每发弹丸数
+    quint8 revolver = 0;             // +0x169 转轮发数
+    quint8 shellCount = 0;           // +0x16A 每次击发弹药数
+    quint32 wielderHandler = 0;      // +0x0F8 非 0 表示使用自定义开火脚本
 };
 
 class GameDataReader : public QObject

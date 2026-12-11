@@ -17,7 +17,7 @@ A game memory debugging/modification tool for *Death Road to Canada*, built with
   - The character drop-down marks current mission party members with **★**  
   - Real-time editing of **13 core stats** (morale, attitude, composure, charisma, etc.) with base/temporary/bonus values, plus "known" checkboxes  
   - Modify character resources (None, Food, Gas, Medical, Pistol, Rifle, Shotgun, Junk — 8 types)  
-  - Manage **3 weapon slots** (weapon ID, quantity, locked state)  
+  - Edit the **weapon slot count (0–3)** and manage each slot (weapon ID, quantity, locked state)  
   - Adjust HP, speed bonus, gender, pet flags, and status flags
 
 - **Entity Panel** (visual graphics view)  
@@ -112,7 +112,7 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
 - All editable fields (text boxes, spin boxes, check boxes) can be modified directly and are written to memory automatically on commit.  
 - The "Base / Temporary / Bonus" columns in the stats table can be edited by double-clicking; the effective value is calculated automatically. Note that "Temporary" values are usually controlled by status flags, so manually changing them is often not meaningful.  
 - The "Known" column can be checked to change whether a character stat is known.  
-- Clicking a weapon slot button opens the weapon selection dialog, where you can choose from the loaded weapon list.  
+- Clicking a weapon slot button opens the weapon selection dialog, where you can choose from the loaded weapon list. The dialog shows a weapon sprite preview, raw stats (shot power, cooldown, reload, capacity, penetration, etc.), and calculated melee/ranged DPS. The weapon-spawn preview also uses the real weapon sprite.  
 - When modifying status flags (Status 1 / Status 2), it is recommended to understand their meaning bit by bit.
 
 ### Entity Operations (Visual View)
@@ -171,7 +171,7 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
 | `Memory/memorymanager.cpp/.h` | Low-level wrappers for process enumeration, attach/detach, memory read/write, entity allocation/free, etc. |
 | `Memory/gamedatareader.cpp/.h` | Reads/writes game data structures (characters, entities, global state, etc.) according to offsets |
 | `Delegates/spinboxdelegate.cpp/.h` | Delegate that provides a QSpinBox editor for tables |
-| `WeaponDialog/weapondialog.cpp/.h` | Weapon selection dialog; displays the loaded weapon name list |
+| `WeaponDialog/weapondialog.cpp/.h` | Weapon selection dialog; shows a sprite preview, weapon stats, and calculated DPS |
 | `Languages/` | Qt translation files (`.ts`; supports English, Chinese, and Japanese) |
 | `config.json` | Automatically generated/read configuration file; stores offsets, refresh interval, language, etc. |
 | `CMakeLists.txt` | Main CMake project configuration file |

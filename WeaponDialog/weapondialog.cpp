@@ -1,52 +1,118 @@
 #include "weapondialog.h"
-#include <QVBoxLayout>
-#include <QListWidgetItem>
-#include <QLabel>
 
-WeaponDialog::WeaponDialog(const QStringList &weaponNames, QWidget *parent)
+#include "../Spawn/spriteatlas.h"
+
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QListWidgetItem>
+#include <QTextBrowser>
+#include <QVBoxLayout>
+
+namespace {
+
+QString num(double value, int decimals)
+{
+    return QString::number(value, 'f', decimals);
+}
+
+// 0~1 的系数同时显示原值与百分比，便于阅读
+QString ratio(double value)
+{
+    return QStringLiteral("%1 (%2%)").arg(num(value, 3)).arg(num(value * 100.0, 1));
+}
+
+} // namespace
+
+WeaponDialog::WeaponDialog(const QStringList &weaponNames,
+                           const QVector<WeaponInfo> &weaponInfos,
+                           SpriteAtlas *atlas,
+                           QWidget *parent)
     : QDialog(parent)
     , m_allNames(weaponNames)
+    , m_infos(weaponInfos)
+    , m_atlas(atlas)
 {
+    if (m_allNames.isEmpty()) {
+        for (const WeaponInfo &weapon : m_infos)
+            m_allNames.append(weapon.name);
+    }
+    for (int i = 0; i < m_infos.size(); ++i)
+        m_infoPos.insert(m_infos.at(i).index, i);
+
     setWindowTitle(tr("选择武器"));
-    setMinimumSize(400, 500);
+    resize(820, 560);
 
-    QVBoxLayout *layout = new QVBoxLayout(this);
+    auto *mainLayout = new QHBoxLayout(this);
 
+    // 左：筛选 + 武器列表
+    auto *leftLayout = new QVBoxLayout();
+    leftLayout->addWidget(new QLabel(tr("筛选:"), this));
     m_filterEdit = new QLineEdit(this);
     m_filterEdit->setPlaceholderText(tr("输入名称或ID筛选..."));
-    layout->addWidget(new QLabel(tr("筛选:"), this));
-    layout->addWidget(m_filterEdit);
-
+    leftLayout->addWidget(m_filterEdit);
     m_listWidget = new QListWidget(this);
-    layout->addWidget(m_listWidget);
+    leftLayout->addWidget(m_listWidget, 1);
+    mainLayout->addLayout(leftLayout, 1);
 
-    refillList(QString());
+    // 右：精灵预览 + 属性
+    auto *rightLayout = new QVBoxLayout();
+    m_preview = new QLabel(this);
+    m_preview->setFixedSize(128, 128);
+    m_preview->setAlignment(Qt::AlignCenter);
+    m_preview->setFrameShape(QFrame::StyledPanel);
+    m_preview->setText(tr("无预览"));
+    rightLayout->addWidget(m_preview, 0, Qt::AlignHCenter);
+
+    m_details = new QTextBrowser(this);
+    m_details->setOpenExternalLinks(false);
+    rightLayout->addWidget(m_details, 1);
+    mainLayout->addLayout(rightLayout, 1);
 
     connect(m_filterEdit, &QLineEdit::textChanged, this, &WeaponDialog::onFilterChanged);
     connect(m_listWidget, &QListWidget::itemDoubleClicked, this, &WeaponDialog::onItemDoubleClicked);
+    connect(m_listWidget, &QListWidget::currentItemChanged, this,
+            &WeaponDialog::onCurrentItemChanged);
+
+    refillList(QString());
 }
 
 void WeaponDialog::refillList(const QString &filter)
 {
     m_listWidget->clear();
     for (int i = 0; i < m_allNames.size(); ++i) {
-        QString display = QString("[%1] %2").arg(i).arg(m_allNames[i]);
+        // 空洞索引（脚本/代码未注册的武器槽）不显示
+        if (m_allNames.at(i).isEmpty())
+            continue;
         if (!filter.isEmpty()) {
             // 同时匹配索引和名称
-            bool matchIdx = QString::number(i).contains(filter);
-            bool matchName = m_allNames[i].contains(filter, Qt::CaseInsensitive);
+            const bool matchIdx = QString::number(i).contains(filter);
+            const bool matchName = m_allNames.at(i).contains(filter, Qt::CaseInsensitive);
             if (!matchIdx && !matchName)
                 continue;
         }
-        QListWidgetItem *item = new QListWidgetItem(display);
+        auto *item = new QListWidgetItem(QStringLiteral("[%1] %2").arg(i).arg(m_allNames.at(i)),
+                                         m_listWidget);
         item->setData(Qt::UserRole, i);
-        m_listWidget->addItem(item);
     }
+    // 默认选中第一项，让右侧立即有内容
+    if (m_listWidget->count() > 0)
+        m_listWidget->setCurrentRow(0);
+    else
+        showWeapon(-1);
 }
 
 void WeaponDialog::onFilterChanged(const QString &text)
 {
     refillList(text);
+}
+
+void WeaponDialog::onCurrentItemChanged(QListWidgetItem *current, QListWidgetItem *previous)
+{
+    Q_UNUSED(previous)
+    showWeapon(current ? current->data(Qt::UserRole).toInt() : -1);
 }
 
 void WeaponDialog::onItemDoubleClicked(QListWidgetItem *item)
@@ -55,4 +121,120 @@ void WeaponDialog::onItemDoubleClicked(QListWidgetItem *item)
         m_selectedIndex = item->data(Qt::UserRole).toInt();
         accept();
     }
+}
+
+void WeaponDialog::showWeapon(int index)
+{
+    m_selectedIndex = index;
+    const int pos = m_infoPos.value(index, -1);
+    if (pos < 0 || pos >= m_infos.size()) {
+        m_preview->setPixmap(QPixmap());
+        m_preview->setText(tr("无预览"));
+        m_details->setHtml(QStringLiteral("<p>%1</p>")
+                               .arg(tr("没有可用的武器属性数据。").toHtmlEscaped()));
+        return;
+    }
+
+    const WeaponInfo &weapon = m_infos.at(pos);
+
+    // 精灵预览
+    QPixmap pixmap;
+    if (m_atlas && m_atlas->isReady() && weapon.spriteId != 0)
+        pixmap = m_atlas->pixmap(weapon.spriteId, 120);
+    if (!pixmap.isNull()) {
+        m_preview->setPixmap(pixmap);
+    } else {
+        m_preview->setPixmap(QPixmap());
+        m_preview->setText(tr("无预览"));
+    }
+
+    QStringList rows;
+    auto addSection = [&rows](const QString &title) {
+        rows << QStringLiteral("<tr><td colspan=\"2\" style=\"padding-top:8px;"
+                               "color:#4a90e2;font-weight:bold;\">%1</td></tr>")
+                    .arg(title.toHtmlEscaped());
+    };
+    auto addRow = [&rows](const QString &key, const QString &value) {
+        rows << QStringLiteral("<tr><td style=\"color:#888;padding-right:12px;"
+                               "white-space:nowrap;\">%1</td><td>%2</td></tr>")
+                    .arg(key.toHtmlEscaped(), value.toHtmlEscaped());
+    };
+
+    addSection(tr("基础"));
+    addRow(tr("索引"), QString::number(weapon.index));
+    addRow(tr("名称"), weapon.name);
+    addRow(tr("精灵 ID"), QString::number(weapon.spriteId));
+
+    // 近战最终攻击间隔：原生 sub_45BB50 对近战有 36~300 帧（60Hz）限制，
+    // 并乘角色属性系数。这里按“属性无加成（系数=1）”计算，即 0.6~5.0 秒。
+    constexpr double kBaseAttackInterval = 0.6;   // 36 ticks
+    constexpr double kMaxAttackInterval = 5.0;    // 300 ticks
+    const double meleeInterval = qBound(kBaseAttackInterval,
+                                        static_cast<double>(weapon.cooldown),
+                                        kMaxAttackInterval);
+    const double expectedHits = 1.0 + static_cast<double>(weapon.meleeExtraHits)
+                                        * static_cast<double>(weapon.meleeExtraChance);
+    const double meleeDamage = 3.0 * static_cast<double>(weapon.power);
+    const double meleeDps = meleeDamage / meleeInterval;
+    const double groupDps = meleeDps * expectedHits;
+
+    addSection(tr("近战"));
+    addRow(tr("近战伤害"), num(weapon.power, 3));
+    addRow(tr("攻击冷却"), tr("%1 秒").arg(num(weapon.cooldown, 3)));
+    addRow(tr("攻击间隔"), tr("%1 秒（下限 0.6，属性按 1 计）").arg(num(meleeInterval, 3)));
+    addRow(tr("击退力"), num(weapon.knockback, 3));
+    addRow(tr("群体攻击"), QString::number(weapon.meleeExtraHits));
+    addRow(tr("群体攻击概率"), ratio(weapon.meleeExtraChance));
+    addRow(tr("群体DPS期望"), tr("%1（命中期望 %2）")
+                                  .arg(num(groupDps, 2), num(expectedHits, 2)));
+    addRow(tr("攻击范围"), num(weapon.meleeRange, 3));
+    addRow(tr("单次理论伤害"), num(meleeDamage, 2));
+    addRow(tr("单体近战DPS"), num(meleeDps, 2));
+
+    // 枪械：
+    // 每次击发消耗 shell_count 发弹药（0 按 1），每发弹丸数为 projectiles（0 按 1）。
+    // 弹容量：有转轮发数时按 revolver，否则按 ammo_max；换弹按弹容量均摊。
+    const int shellsPerAttack = qMax<int>(weapon.shellCount, 1);
+    const int pelletsPerShell = qMax<int>(weapon.projectiles, 1);
+    const int capacity = weapon.revolver > 0 ? weapon.revolver : weapon.ammoMax;
+    const double damagePerAttack = 3.0 * static_cast<double>(weapon.shotPower)
+                                   * pelletsPerShell * shellsPerAttack;
+    const double reloadPerAttack = capacity > 0
+        ? static_cast<double>(weapon.reload) * shellsPerAttack / capacity
+        : static_cast<double>(weapon.reload) * shellsPerAttack;
+    const double fireInterval = qMax(static_cast<double>(weapon.cooldown), kBaseAttackInterval);
+    const double attackInterval = fireInterval + reloadPerAttack;
+    const double rangedDps = attackInterval > 0.0001 ? damagePerAttack / attackInterval : 0.0;
+
+    addSection(tr("枪械"));
+    if (weapon.wielderHandler != 0)
+        addRow(tr("脚本开火"), tr("是（伤害可能被脚本覆盖，DPS 仅供参考）"));
+    addRow(tr("射击威力"), num(weapon.shotPower, 3));
+    addRow(tr("射击击退"), num(weapon.shotKnockback, 3));
+    addRow(tr("普通穿透"), ratio(weapon.shootThru));
+    addRow(tr("线性穿透缩放"), tr("%1（属性按 1 计）").arg(num(weapon.shootThruScale, 3)));
+    addRow(tr("换弹时间"), tr("%1 秒").arg(num(weapon.reload, 3)));
+    addRow(tr("弹匣容量（ammo_max）"), QString::number(weapon.ammoMax));
+    addRow(tr("转轮发数（revolver）"), QString::number(weapon.revolver));
+    addRow(tr("弹丸数（projectiles）"), QString::number(weapon.projectiles));
+    addRow(tr("每次击发弹药数（shell_count）"), QString::number(weapon.shellCount));
+    addRow(tr("有效弹容量"), QStringLiteral("%1（%2）")
+                                  .arg(capacity)
+                                  .arg(weapon.revolver > 0 ? tr("转轮发数") : tr("弹匣容量")));
+    addRow(tr("射击间隔"), tr("%1 秒").arg(num(fireInterval, 3)));
+    addRow(tr("每次攻击换弹均摊"), tr("%1 秒").arg(num(reloadPerAttack, 3)));
+    addRow(tr("每次攻击理论伤害"), num(damagePerAttack, 2));
+    addRow(tr("单体远程DPS"), tr("%1（全弹丸命中，含换弹）").arg(num(rangedDps, 2)));
+
+    addSection(tr("说明"));
+    addRow(tr("伤害口径"), tr("随机伤害 1~5 的均值 3，未计入角色属性加成"));
+    addRow(tr("实测对比"), tr("游戏内伤害数字会被目标剩余血量截断，高伤害武器实测值会偏低"));
+    addRow(tr("近战间隔"), tr("冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）"));
+    addRow(tr("远程DPS"), tr("全弹丸命中，换弹时间按弹容量均摊到每次攻击"));
+
+    const QString html = QStringLiteral(
+        "<html><body style=\"font-family:Consolas,'Microsoft YaHei';font-size:12px;\">"
+        "<table cellspacing=\"0\" cellpadding=\"2\">%1</table></body></html>")
+        .arg(rows.join(QString()));
+    m_details->setHtml(html);
 }

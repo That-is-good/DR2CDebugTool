@@ -80,6 +80,7 @@ private slots:
     void onCharacterStatChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onCharacterResourceChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onCharacterWeaponChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
+    void onSlotCountChanged(int count);
 
     // 实体 - 过滤 / 模式
     void onEntityAreaFilterChanged(int index);
@@ -203,6 +204,8 @@ private:
     QList<CharacterData> m_charCache;
     MissionStateData m_missionCache;
     QStringList m_weaponNames;
+    QVector<WeaponInfo> m_weaponInfos;   // 与 m_weaponNames 同步，供武器属性面板使用
+    QSpinBox *m_slotCountSpin = nullptr; // 武器槽数量 1~3
 
     enum EntityMode { SelectMode, ResizeMode, MoveMode };
     EntityMode m_entityMode = SelectMode;

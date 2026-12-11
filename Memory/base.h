@@ -83,6 +83,9 @@ struct CharacterData {
     // 资源
     qint32 resource[8] = {0}; // 0x288
 
+    // 0x2ac 武器槽数量（1~3，对应 .carrying.slot_count!）
+    quint8 slotCount = 3;
+
     // 0x2b0
     // weaponslots[槽位][内容]
     // 武器数量 武器ID 武器锁

@@ -92,52 +92,52 @@
 <context>
     <name>GameDataReader</name>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="111"/>
+        <location filename="../Memory/gamedatareader.cpp" line="123"/>
         <source>人类</source>
         <translation>Human</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="112"/>
+        <location filename="../Memory/gamedatareader.cpp" line="124"/>
         <source>僵尸</source>
         <translation>Zombie</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="114"/>
+        <location filename="../Memory/gamedatareader.cpp" line="126"/>
         <source>抛射物</source>
         <translation>Projectile</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="115"/>
+        <location filename="../Memory/gamedatareader.cpp" line="127"/>
         <source>类型%1</source>
         <translation>Type%1</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="122"/>
+        <location filename="../Memory/gamedatareader.cpp" line="134"/>
         <source>物品</source>
         <translation>Item</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="123"/>
+        <location filename="../Memory/gamedatareader.cpp" line="135"/>
         <source>拾取物</source>
         <translation>Pickup</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="124"/>
+        <location filename="../Memory/gamedatareader.cpp" line="136"/>
         <source>武器</source>
         <translation>Weapon</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="125"/>
+        <location filename="../Memory/gamedatareader.cpp" line="137"/>
         <source>车辆</source>
         <translation>Vehicles</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="126"/>
+        <location filename="../Memory/gamedatareader.cpp" line="138"/>
         <source>特殊拾取</source>
         <translation>Special Pickup</translation>
     </message>
     <message>
-        <location filename="../Memory/gamedatareader.cpp" line="127"/>
+        <location filename="../Memory/gamedatareader.cpp" line="139"/>
         <source>子类型%1</source>
         <translation>SubType%1</translation>
     </message>
@@ -221,7 +221,7 @@
     </message>
     <message>
         <location filename="../mainwindow.ui" line="275"/>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>属性</source>
         <translation>Status</translation>
     </message>
@@ -277,7 +277,7 @@
     </message>
     <message>
         <location filename="../mainwindow.ui" line="452"/>
-        <location filename="../mainwindow.cpp" line="1596"/>
+        <location filename="../mainwindow.cpp" line="1623"/>
         <source>区域</source>
         <translation>Area</translation>
     </message>
@@ -303,131 +303,131 @@
     </message>
     <message>
         <location filename="../mainwindow.ui" line="552"/>
-        <location filename="../mainwindow.cpp" line="488"/>
-        <location filename="../mainwindow.cpp" line="526"/>
+        <location filename="../mainwindow.cpp" line="489"/>
+        <location filename="../mainwindow.cpp" line="541"/>
         <source>资源</source>
         <translation>Resource</translation>
     </message>
     <message>
         <location filename="../mainwindow.ui" line="570"/>
-        <location filename="../mainwindow.cpp" line="503"/>
+        <location filename="../mainwindow.cpp" line="504"/>
         <source>武器</source>
         <translation>Weapon</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>无</source>
         <translation>Empty</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>食物</source>
         <translation>Food</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>汽油</source>
         <translation>Gas</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="42"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>医疗</source>
         <translation>Medical</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>子弹</source>
         <translation>Bullet</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>步枪弹</source>
         <translation>Rifle Ammo</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>霰弹</source>
         <translation>Shell</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="41"/>
+        <location filename="../mainwindow.cpp" line="42"/>
         <source>废料</source>
         <translation>Junk</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>士气</source>
         <translation>Morale</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>态度</source>
         <translation>Attitude</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>镇静</source>
         <translation>Composure</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>魅力</source>
         <translation>Charm</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>智慧</source>
         <translation>Wits</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="44"/>
+        <location filename="../mainwindow.cpp" line="45"/>
         <source>忠诚</source>
         <translation>Loyalty</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>机械</source>
         <translation>Mechanical</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>射击</source>
         <translation>Shooting</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>力量</source>
         <translation>Strength</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>灵巧</source>
         <translation>Dexterity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>体能</source>
         <translation>Fitness</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="45"/>
+        <location filename="../mainwindow.cpp" line="46"/>
         <source>活力</source>
         <translation>Vitality</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="50"/>
+        <location filename="../mainwindow.cpp" line="51"/>
         <source>加拿大的死亡之路调试工具</source>
         <translation>Death Road to Canada Debug Tool</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="243"/>
+        <location filename="../mainwindow.cpp" line="244"/>
         <source>输入进程名过滤...</source>
         <translation>Enter Process To Filter</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="251"/>
-        <location filename="../mainwindow.cpp" line="1248"/>
+        <location filename="../mainwindow.cpp" line="252"/>
+        <location filename="../mainwindow.cpp" line="1275"/>
         <source>全部</source>
         <translation>All</translation>
     </message>
@@ -440,12 +440,12 @@
         <translation type="vanished">When checked, a transparent overlay is displayed on the game window: hovering highlights entities, and holding the left mouse button drags entities.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="336"/>
+        <location filename="../mainwindow.cpp" line="337"/>
         <source>已附加: %1 (PID: %2) 模块基址: 0x%3</source>
         <translation>Attached: %1 (PID: %2) Module Addr: 0x%3</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="348"/>
+        <location filename="../mainwindow.cpp" line="349"/>
         <source>精灵图集就绪：运行时扫描到 %1 张</source>
         <translation>Sprite atlas ready: %1 sheets found at runtime</translation>
     </message>
@@ -454,577 +454,582 @@
         <translation type="vanished">This game build does not expose a recognizable script-execution function.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="386"/>
+        <location filename="../mainwindow.cpp" line="387"/>
         <source>已分离</source>
         <translation>Detached</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="390"/>
+        <location filename="../mainwindow.cpp" line="391"/>
         <source>已分离游戏，控制台命令不可用。</source>
         <translation>Game detached, console commands unavailable.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="395"/>
+        <location filename="../mainwindow.cpp" line="396"/>
         <source>错误: </source>
         <translation>Error:</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="396"/>
+        <location filename="../mainwindow.cpp" line="397"/>
         <source>错误</source>
         <translation>Error</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>基础值</source>
         <translation>Base</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>临时值</source>
         <translation>Temp</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>附加值</source>
         <translation>Bonus</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>有效值</source>
         <translation>Value</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="461"/>
+        <location filename="../mainwindow.cpp" line="462"/>
         <source>是否已知</source>
         <translation>Known</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="488"/>
-        <location filename="../mainwindow.cpp" line="503"/>
-        <location filename="../mainwindow.cpp" line="526"/>
+        <location filename="../mainwindow.cpp" line="489"/>
+        <location filename="../mainwindow.cpp" line="504"/>
+        <location filename="../mainwindow.cpp" line="541"/>
         <source>数量</source>
         <translation>Amount</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="503"/>
+        <location filename="../mainwindow.cpp" line="504"/>
         <source>锁定</source>
         <translation>Lock</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="506"/>
-        <location filename="../mainwindow.cpp" line="552"/>
-        <location filename="../mainwindow.cpp" line="794"/>
-        <location filename="../mainwindow.cpp" line="818"/>
-        <location filename="../mainwindow.cpp" line="840"/>
-        <location filename="../mainwindow.cpp" line="2328"/>
+        <location filename="../mainwindow.cpp" line="512"/>
+        <source>武器槽数量</source>
+        <translation>Weapon slot count</translation>
+    </message>
+    <message>
+        <location filename="../mainwindow.cpp" line="521"/>
+        <location filename="../mainwindow.cpp" line="567"/>
+        <location filename="../mainwindow.cpp" line="819"/>
+        <location filename="../mainwindow.cpp" line="845"/>
+        <location filename="../mainwindow.cpp" line="867"/>
+        <location filename="../mainwindow.cpp" line="2355"/>
         <source>(空)</source>
         <translation>(Empty)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="603"/>
-        <location filename="../mainwindow.cpp" line="1769"/>
-        <location filename="../mainwindow.cpp" line="1774"/>
-        <location filename="../mainwindow.cpp" line="1808"/>
+        <location filename="../mainwindow.cpp" line="618"/>
+        <location filename="../mainwindow.cpp" line="1796"/>
+        <location filename="../mainwindow.cpp" line="1801"/>
+        <location filename="../mainwindow.cpp" line="1835"/>
         <source>提示</source>
         <translation>Tip</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="603"/>
+        <location filename="../mainwindow.cpp" line="618"/>
         <source>请选择进程</source>
         <translation>Please Select Process</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="927"/>
-        <location filename="../mainwindow.cpp" line="1252"/>
+        <location filename="../mainwindow.cpp" line="954"/>
+        <location filename="../mainwindow.cpp" line="1279"/>
         <source>区域%1</source>
         <translation>Area%1</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1005"/>
+        <location filename="../mainwindow.cpp" line="1032"/>
         <source>已移动实体至区域%1 (X:%2 Y:%3)</source>
         <translation>Moved entity to area %1 (X:%2 Y:%3)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1036"/>
+        <location filename="../mainwindow.cpp" line="1063"/>
         <source>此游戏构建未能识别武器生成函数，已取消</source>
         <translation>This game build does not expose a recognizable weapon-creation function; cancelled</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1041"/>
+        <location filename="../mainwindow.cpp" line="1068"/>
         <source>生成武器失败（武器索引无效或实体池已满）</source>
         <translation>Failed to create weapon (invalid weapon index or entity pool full)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1141"/>
+        <location filename="../mainwindow.cpp" line="1168"/>
         <source>已生成实体（已应用模板角色）</source>
         <translation>Entity spawned (template character applied)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1142"/>
-        <location filename="../mainwindow.cpp" line="1895"/>
+        <location filename="../mainwindow.cpp" line="1169"/>
+        <location filename="../mainwindow.cpp" line="1922"/>
         <source>已生成实体</source>
         <translation>Spawned Entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1170"/>
+        <location filename="../mainwindow.cpp" line="1197"/>
         <source>已生成，但未找到模板或新角色数据，模板未复制</source>
         <translation>Spawned, but template or new character data not found; template not copied</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1178"/>
+        <location filename="../mainwindow.cpp" line="1205"/>
         <source>角色结构大小异常，模板未复制</source>
         <translation>Character structure size abnormal; template not copied</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1184"/>
+        <location filename="../mainwindow.cpp" line="1211"/>
         <source>读取模板角色数据失败</source>
         <translation>Failed to read template character data</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1202"/>
+        <location filename="../mainwindow.cpp" line="1229"/>
         <source>实体已生成，但写入角色数据失败</source>
         <translation>Entity spawned, but failed to write character data</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1215"/>
+        <location filename="../mainwindow.cpp" line="1242"/>
         <source>已设置渲染图层</source>
         <translation>Render layer has been set</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1217"/>
+        <location filename="../mainwindow.cpp" line="1244"/>
         <source>设置图层失败</source>
         <translation>Failed to set render layer</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1446"/>
+        <location filename="../mainwindow.cpp" line="1473"/>
         <source>ID: %1 | %2 | 区域：%3
 X: %4 Y: %5 Z: %6</source>
         <translation>ID: %1 | %2 | MapID：%3
 X: %4 Y: %5 Z: %6</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1476"/>
+        <location filename="../mainwindow.cpp" line="1503"/>
         <source>实体: %1</source>
         <translation>Entity: %1</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1514"/>
+        <location filename="../mainwindow.cpp" line="1541"/>
         <source>设置为中心</source>
         <translation>Set as Center</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1516"/>
+        <location filename="../mainwindow.cpp" line="1543"/>
         <source>已设置中心实体: 0x%1</source>
         <translation>Set center entity: 0x%1</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1521"/>
+        <location filename="../mainwindow.cpp" line="1548"/>
         <source>标志</source>
         <translation>Flags</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1522"/>
+        <location filename="../mainwindow.cpp" line="1549"/>
         <source>无碰撞</source>
         <translation>No Collide</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1523"/>
+        <location filename="../mainwindow.cpp" line="1550"/>
         <source>隐身</source>
         <translation>Invisible</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1524"/>
+        <location filename="../mainwindow.cpp" line="1551"/>
         <source>不绘制</source>
         <translation>No Draw</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1525"/>
+        <location filename="../mainwindow.cpp" line="1552"/>
         <source>不可被击中</source>
         <translation>No Hit</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1526"/>
+        <location filename="../mainwindow.cpp" line="1553"/>
         <source>不可拾取</source>
         <translation>No Pickable</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1527"/>
+        <location filename="../mainwindow.cpp" line="1554"/>
         <source>发光</source>
         <translation>Glow</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1548"/>
-        <location filename="../mainwindow.cpp" line="1590"/>
+        <location filename="../mainwindow.cpp" line="1575"/>
+        <location filename="../mainwindow.cpp" line="1617"/>
         <source>修改位置</source>
         <translation>Modify Position</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1549"/>
-        <location filename="../mainwindow.cpp" line="1639"/>
+        <location filename="../mainwindow.cpp" line="1576"/>
+        <location filename="../mainwindow.cpp" line="1666"/>
         <source>修改速度</source>
         <translation>Modify Velocity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1550"/>
-        <location filename="../mainwindow.cpp" line="1682"/>
+        <location filename="../mainwindow.cpp" line="1577"/>
+        <location filename="../mainwindow.cpp" line="1709"/>
         <source>修改物理</source>
         <translation>Modify Physics</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1551"/>
+        <location filename="../mainwindow.cpp" line="1578"/>
         <source>修改属性…</source>
         <translation>Edit Attributes…</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1554"/>
+        <location filename="../mainwindow.cpp" line="1581"/>
         <source>销毁</source>
         <translation>Destroy</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1557"/>
+        <location filename="../mainwindow.cpp" line="1584"/>
         <source>传送至中心</source>
         <translation>Teleport to Center</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1558"/>
+        <location filename="../mainwindow.cpp" line="1585"/>
         <source>随机交换</source>
         <translation>Random Swap</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1559"/>
+        <location filename="../mainwindow.cpp" line="1586"/>
         <source>克隆</source>
         <translation>Clone</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1560"/>
+        <location filename="../mainwindow.cpp" line="1587"/>
         <source>设为玩家实体</source>
         <translation>Set as Player Entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1564"/>
+        <location filename="../mainwindow.cpp" line="1591"/>
         <source>新建实体…</source>
         <translation>New Entity…</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1565"/>
+        <location filename="../mainwindow.cpp" line="1592"/>
         <source>设置渲染图层</source>
         <translation>Set render layer</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1608"/>
+        <location filename="../mainwindow.cpp" line="1635"/>
         <source>坐标X</source>
         <translation>PosX</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1609"/>
+        <location filename="../mainwindow.cpp" line="1636"/>
         <source>坐标Y</source>
         <translation>PosY</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1610"/>
+        <location filename="../mainwindow.cpp" line="1637"/>
         <source>坐标Z</source>
         <translation>PosZ</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1652"/>
+        <location filename="../mainwindow.cpp" line="1679"/>
         <source>速度X</source>
         <translation>VelX</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1653"/>
+        <location filename="../mainwindow.cpp" line="1680"/>
         <source>速度Y</source>
         <translation>VelY</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1654"/>
+        <location filename="../mainwindow.cpp" line="1681"/>
         <source>速度Z</source>
         <translation>VelZ</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1695"/>
+        <location filename="../mainwindow.cpp" line="1722"/>
         <source>质量</source>
         <translation>Mass</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1696"/>
+        <location filename="../mainwindow.cpp" line="1723"/>
         <source>摩擦力</source>
         <translation>Friction</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1697"/>
+        <location filename="../mainwindow.cpp" line="1724"/>
         <source>弹跳力</source>
         <translation>Bounce</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1769"/>
+        <location filename="../mainwindow.cpp" line="1796"/>
         <source>请先设置中心实体</source>
         <translation>Please set center entity first</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1774"/>
+        <location filename="../mainwindow.cpp" line="1801"/>
         <source>中心实体不存在</source>
         <translation>Center entity does not exist</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1790"/>
+        <location filename="../mainwindow.cpp" line="1817"/>
         <source>已传送 %1 个实体至目标</source>
         <translation>Teleported %1 entities to target</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1793"/>
+        <location filename="../mainwindow.cpp" line="1820"/>
         <source>未选择要传送的实体</source>
         <translation>No entities selected for teleport</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1808"/>
+        <location filename="../mainwindow.cpp" line="1835"/>
         <source>请至少选择两个实体</source>
         <translation>Please select at least two entities</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1837"/>
+        <location filename="../mainwindow.cpp" line="1864"/>
         <source>已随机交换 %1 个实体的位置</source>
         <translation>Randomly swapped positions of %1 entities</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1855"/>
+        <location filename="../mainwindow.cpp" line="1882"/>
         <source>已销毁 %1 个实体</source>
         <translation>Destroyed %1 entities</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1858"/>
+        <location filename="../mainwindow.cpp" line="1885"/>
         <source>销毁实体失败</source>
         <translation>Failed to destroy Entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1047"/>
-        <location filename="../mainwindow.cpp" line="1865"/>
+        <location filename="../mainwindow.cpp" line="1074"/>
+        <location filename="../mainwindow.cpp" line="1892"/>
         <source>此游戏构建未能识别实体释放函数，已禁用人类生成以避免留下未清理实体</source>
         <translation>This game build does not expose a recognizable entity-release function; human spawning is disabled to avoid leaving un-cleaned entities</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="328"/>
+        <location filename="../mainwindow.cpp" line="329"/>
         <source>DeathForth 脚本控制台：输入 /help 查看用法与词库检索。</source>
         <translation>DeathForth script console: enter /help to view usage and word dictionary search.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="371"/>
+        <location filename="../mainwindow.cpp" line="372"/>
         <source>此游戏构建未能识别脚本执行函数，只能使用 /help、/words 等内置命令。</source>
         <translation>This game build&apos;s script execution function could not be identified; only built-in commands such as /help and /words are available.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="377"/>
+        <location filename="../mainwindow.cpp" line="378"/>
         <source>已附加；输入 /help 查看控制台用法。</source>
         <translation>Attached; enter /help to view console usage.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1052"/>
-        <location filename="../mainwindow.cpp" line="1873"/>
-        <location filename="../mainwindow.cpp" line="1898"/>
+        <location filename="../mainwindow.cpp" line="1079"/>
+        <location filename="../mainwindow.cpp" line="1900"/>
+        <location filename="../mainwindow.cpp" line="1925"/>
         <source>生成实体失败</source>
         <translation>Failed to spawn Entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1058"/>
-        <location filename="../mainwindow.cpp" line="1879"/>
+        <location filename="../mainwindow.cpp" line="1085"/>
+        <location filename="../mainwindow.cpp" line="1906"/>
         <source>生成实体失败: 角色池已满</source>
         <translation>Failed to spawn entity: character pool full</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1063"/>
-        <location filename="../mainwindow.cpp" line="1884"/>
+        <location filename="../mainwindow.cpp" line="1090"/>
+        <location filename="../mainwindow.cpp" line="1911"/>
         <source>生成实体失败: 无法绑定角色数据</source>
         <translation>Failed to spawn entity: cannot bind character data</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1916"/>
+        <location filename="../mainwindow.cpp" line="1943"/>
         <source>已克隆 %1 个实体</source>
         <translation>Cloned %1 entities</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1919"/>
+        <location filename="../mainwindow.cpp" line="1946"/>
         <source>克隆实体失败</source>
         <translation>Failed to clone entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1927"/>
+        <location filename="../mainwindow.cpp" line="1954"/>
         <source>已设置为玩家实体</source>
         <translation>Player Entity Set</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1929"/>
+        <location filename="../mainwindow.cpp" line="1956"/>
         <source>设置为玩家实体失败</source>
         <translation>Failed to set as Player Entity</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1979"/>
+        <location filename="../mainwindow.cpp" line="2006"/>
         <source>未附加游戏，命令未发送</source>
         <translation>Game not attached; command not sent</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1980"/>
-        <location filename="../mainwindow.cpp" line="2026"/>
+        <location filename="../mainwindow.cpp" line="2007"/>
+        <location filename="../mainwindow.cpp" line="2053"/>
         <source>未附加游戏</source>
         <translation>Game not attached</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1984"/>
+        <location filename="../mainwindow.cpp" line="2011"/>
         <source>当前构建未能识别脚本执行函数，命令未发送</source>
         <translation>The current build&apos;s script execution function could not be identified; command not sent</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1989"/>
+        <location filename="../mainwindow.cpp" line="2016"/>
         <source>已发送</source>
         <translation>Sent</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1990"/>
+        <location filename="../mainwindow.cpp" line="2017"/>
         <source>已发送命令</source>
         <translation>Sent Command</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1992"/>
+        <location filename="../mainwindow.cpp" line="2019"/>
         <source>发送失败（脚本执行返回失败）</source>
         <translation>Send failed (script execution returned failure)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="1993"/>
+        <location filename="../mainwindow.cpp" line="2020"/>
         <source>发送命令失败</source>
         <translation>Failed to send Command</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2015"/>
+        <location filename="../mainwindow.cpp" line="2042"/>
         <source>DeathForth 脚本控制台</source>
         <translation>DeathForth script console</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2016"/>
+        <location filename="../mainwindow.cpp" line="2043"/>
         <source>  Enter 发送，↑/↓ 浏览历史，Tab 按前缀补全词名</source>
         <translation>  Enter to send, ↑/↓ to browse history, Tab to complete word names by prefix</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2017"/>
+        <location filename="../mainwindow.cpp" line="2044"/>
         <source>内置命令（以 / 开头，不会发给游戏）：</source>
         <translation>Built-in commands (prefixed with /, not sent to the game):</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2018"/>
+        <location filename="../mainwindow.cpp" line="2045"/>
         <source>  /help [关键词]   检索 DeathForth 词，显示签名、文件与行号</source>
         <translation>  /help [keyword] Search DeathForth words, display signature, file and line number</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2019"/>
+        <location filename="../mainwindow.cpp" line="2046"/>
         <source>  /words [关键词]  只列出匹配的脚本词名</source>
         <translation>  /words [keyword] List only matching script word names</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2020"/>
+        <location filename="../mainwindow.cpp" line="2047"/>
         <source>  /native [关键词] 列出可直接调用的原生词（来自 prog.exe）</source>
         <translation>  /native [keyword] List directly callable native words (from prog.exe)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2021"/>
+        <location filename="../mainwindow.cpp" line="2048"/>
         <source>  /history         显示本次会话发送过的命令</source>
         <translation>  /history Show commands sent in this session</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2022"/>
+        <location filename="../mainwindow.cpp" line="2049"/>
         <source>  /clear           清空本输出区</source>
         <translation>  /clear Clear this output area</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2023"/>
+        <location filename="../mainwindow.cpp" line="2050"/>
         <source>注意：脚本的打印输出仍显示在游戏自己的控制台里。</source>
         <translation>Note: Script print output is still displayed in the game&apos;s own console.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2025"/>
+        <location filename="../mainwindow.cpp" line="2052"/>
         <source>未找到 DeathForth 脚本或原生词（%1），只能使用内置命令。</source>
         <translation>No DeathForth script or native words found (%1); only built-in commands are available.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2028"/>
+        <location filename="../mainwindow.cpp" line="2055"/>
         <source>原生词：%1 个（prog.exe，可直接调用）；脚本词：%2 个（来自 %3 个 .df 文件）。</source>
         <translation>Native words: %1 (prog.exe, directly callable); script words: %2 (from %3 .df files).</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2032"/>
+        <location filename="../mainwindow.cpp" line="2059"/>
         <source>脚本词只有在根命名空间里才能直接输入；blurb、事件等内部词输入后会报 not found，属正常现象。</source>
         <translation>Script words can only be entered directly in the root namespace; internal words such as blurb and events will report &quot;not found&quot; when entered, which is normal.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2040"/>
-        <location filename="../mainwindow.cpp" line="2185"/>
+        <location filename="../mainwindow.cpp" line="2067"/>
+        <location filename="../mainwindow.cpp" line="2212"/>
         <source>没有匹配“%1”的词</source>
         <translation>No words matching &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2045"/>
+        <location filename="../mainwindow.cpp" line="2072"/>
         <source>原生词（可直接调用）：</source>
         <translation>Native words (directly callable):</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2051"/>
+        <location filename="../mainwindow.cpp" line="2078"/>
         <source>脚本词（.df；不在根命名空间时会报 not found）：</source>
         <translation>Script words (.df; will report &quot;not found&quot; when not in the root namespace):</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2062"/>
+        <location filename="../mainwindow.cpp" line="2089"/>
         <source>（只显示前 60 条，请输入更具体的关键词）</source>
         <translation>(Only showing first 60 entries; please enter a more specific keyword)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2078"/>
+        <location filename="../mainwindow.cpp" line="2105"/>
         <source>Tab 补全：请先输入词的前几个字符</source>
         <translation>Tab completion: please enter the first few characters of the word first</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2102"/>
+        <location filename="../mainwindow.cpp" line="2129"/>
         <source>没有以“%1”开头的词</source>
         <translation>No words starting with &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2122"/>
+        <location filename="../mainwindow.cpp" line="2149"/>
         <source>候选（%1）：%2%3</source>
         <translation>Candidates (%1): %2%3</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2135"/>
+        <location filename="../mainwindow.cpp" line="2162"/>
         <source>以上为脚本词补全：只有根命名空间里的脚本词能直接输入，否则游戏会报 not found。</source>
         <translation>The above is script word completion: only script words in the root namespace can be entered directly; otherwise the game will report &quot;not found&quot;.</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2180"/>
+        <location filename="../mainwindow.cpp" line="2207"/>
         <source>没有脚本词：未附加游戏或未找到 .df 脚本</source>
         <translation>No script words: game not attached or no .df scripts found</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2193"/>
-        <location filename="../mainwindow.cpp" line="2205"/>
+        <location filename="../mainwindow.cpp" line="2220"/>
+        <location filename="../mainwindow.cpp" line="2232"/>
         <source>（只显示前 200 个）</source>
         <translation>(Only showing first 200 entries)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2200"/>
+        <location filename="../mainwindow.cpp" line="2227"/>
         <source>没有匹配“%1”的原生词（未附加游戏或 prog.exe 未找到）</source>
         <translation>No native words matching &quot;%1&quot; (game not attached or prog.exe not found)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2210"/>
+        <location filename="../mainwindow.cpp" line="2237"/>
         <source>本次会话还没有发送过命令</source>
         <translation>No commands have been sent in this session yet</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2222"/>
+        <location filename="../mainwindow.cpp" line="2249"/>
         <source>未知内置命令：/%1（输入 /help 查看）</source>
         <translation>Unknown built-in command: /%1 (enter /help to view)</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2245"/>
+        <location filename="../mainwindow.cpp" line="2272"/>
         <source>角色 %1</source>
         <translation>Character %1</translation>
     </message>
     <message>
-        <location filename="../mainwindow.cpp" line="2342"/>
+        <location filename="../mainwindow.cpp" line="2369"/>
         <source>目标进程已退出，自动分离</source>
         <translation>Target process has exited, auto-detaching</translation>
     </message>
@@ -1750,17 +1755,272 @@ You can type a script object address directly, e.g. 0x5A1B2C3D</translation>
 <context>
     <name>WeaponDialog</name>
     <message>
-        <location filename="../WeaponDialog/weapondialog.cpp" line="10"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="45"/>
         <source>选择武器</source>
         <translation>Select Weapon</translation>
     </message>
     <message>
-        <location filename="../WeaponDialog/weapondialog.cpp" line="16"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="54"/>
         <source>输入名称或ID筛选...</source>
         <translation>Enter name or ID to filter...</translation>
     </message>
     <message>
-        <location filename="../WeaponDialog/weapondialog.cpp" line="17"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="66"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="132"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="148"/>
+        <source>无预览</source>
+        <translation>No preview</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="134"/>
+        <source>没有可用的武器属性数据。</source>
+        <translation>No available weapon attribute data.</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="163"/>
+        <source>基础</source>
+        <translation>Basic</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="164"/>
+        <source>索引</source>
+        <translation>Index</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="165"/>
+        <source>名称</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="166"/>
+        <source>精灵 ID</source>
+        <translation>Sprite ID</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="181"/>
+        <source>近战</source>
+        <translation>Melee</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="182"/>
+        <source>近战伤害</source>
+        <translation>Melee damage</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="183"/>
+        <source>攻击冷却</source>
+        <translation>Attack cooldown</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="183"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="216"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="224"/>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="225"/>
+        <source>%1 秒</source>
+        <translation>%1 seconds</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="184"/>
+        <source>攻击间隔</source>
+        <translation>Attack interval</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="184"/>
+        <source>%1 秒（下限 0.6，属性按 1 计）</source>
+        <translation>%1 seconds (lower limit 0.6, attributes counted as 1)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="185"/>
+        <source>击退力</source>
+        <translation>Knockback</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="186"/>
+        <source>群体攻击</source>
+        <translation>Area attack</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="187"/>
+        <source>群体攻击概率</source>
+        <translation>Area attack chance</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="188"/>
+        <source>群体DPS期望</source>
+        <translation>Area DPS expectation</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="188"/>
+        <source>%1（命中期望 %2）</source>
+        <translation>%1 (hit expectation %2)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="190"/>
+        <source>攻击范围</source>
+        <translation>Attack range</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="191"/>
+        <source>单次理论伤害</source>
+        <translation>Single-hit theoretical damage</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="192"/>
+        <source>单体近战DPS</source>
+        <translation>Single-target melee DPS</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="209"/>
+        <source>枪械</source>
+        <translation>Firearm</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="211"/>
+        <source>脚本开火</source>
+        <translation>Script firing</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="211"/>
+        <source>是（伤害可能被脚本覆盖，DPS 仅供参考）</source>
+        <translation>Yes (damage may be overridden by scripts; DPS is for reference only)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="212"/>
+        <source>射击威力</source>
+        <translation>Shot power</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="213"/>
+        <source>射击击退</source>
+        <translation>Shot knockback</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="214"/>
+        <source>普通穿透</source>
+        <translation>Normal penetration</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="215"/>
+        <source>线性穿透缩放</source>
+        <translation>Linear penetration scaling</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="215"/>
+        <source>%1（属性按 1 计）</source>
+        <translation>%1 (attributes counted as 1)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="216"/>
+        <source>换弹时间</source>
+        <translation>Reload time</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="217"/>
+        <source>弹匣容量（ammo_max）</source>
+        <translation>Magazine capacity (ammo_max)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="218"/>
+        <source>转轮发数（revolver）</source>
+        <translation>Cylinder rounds (revolver)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="219"/>
+        <source>弹丸数（projectiles）</source>
+        <translation>Projectile count (projectiles)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="220"/>
+        <source>每次击发弹药数（shell_count）</source>
+        <translation>Ammo per shot (shell_count)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="221"/>
+        <source>有效弹容量</source>
+        <translation>Effective ammo capacity</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="223"/>
+        <source>转轮发数</source>
+        <translation>Cylinder rounds</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="223"/>
+        <source>弹匣容量</source>
+        <translation>Magazine capacity</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="224"/>
+        <source>射击间隔</source>
+        <translation>Shot interval</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="225"/>
+        <source>每次攻击换弹均摊</source>
+        <translation>Reload amortized per attack</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="226"/>
+        <source>每次攻击理论伤害</source>
+        <translation>Theoretical damage per attack</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="227"/>
+        <source>单体远程DPS</source>
+        <translation>Single-target ranged DPS</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="227"/>
+        <source>%1（全弹丸命中，含换弹）</source>
+        <translation>%1 (all projectiles hit, including reload)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="229"/>
+        <source>说明</source>
+        <translation>Notes</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="230"/>
+        <source>伤害口径</source>
+        <translation>Damage basis</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="230"/>
+        <source>随机伤害 1~5 的均值 3，未计入角色属性加成</source>
+        <translation>The mean of random damage 1–5 is 3, excluding character attribute bonuses</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="231"/>
+        <source>实测对比</source>
+        <translation>Measured comparison</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="231"/>
+        <source>游戏内伤害数字会被目标剩余血量截断，高伤害武器实测值会偏低</source>
+        <translation>In-game damage numbers are capped by the target&apos;s remaining HP, so measured values for high-damage weapons tend to be lower</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="232"/>
+        <source>近战间隔</source>
+        <translation>Melee interval</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="232"/>
+        <source>冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）</source>
+        <translation>Determined jointly by cooldown and character attributes; native lower limit 0.6 seconds (attributes counted as 1)</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="233"/>
+        <source>远程DPS</source>
+        <translation>Ranged DPS</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="233"/>
+        <source>全弹丸命中，换弹时间按弹容量均摊到每次攻击</source>
+        <translation>All projectiles hit; reload time is amortized over magazine capacity into each attack</translation>
+    </message>
+    <message>
+        <location filename="../WeaponDialog/weapondialog.cpp" line="52"/>
         <source>筛选:</source>
         <translation>Filter:</translation>
     </message>

@@ -17,7 +17,7 @@ A game memory debugging/modification tool for *Death Road to Canada*, built with
   - The character drop-down marks current mission party members with **★**  
   - Real-time editing of **13 core stats** (morale, attitude, composure, charisma, etc.) with base/temporary/bonus values, plus "known" checkboxes  
   - Modify character resources (None, Food, Gas, Medical, Pistol, Rifle, Shotgun, Junk — 8 types)  
-  - Edit the **weapon slot count (0–3)** and manage each slot (weapon ID, quantity, locked state)  
+  - Edit the **weapon slot count (0–3)**, which maps to the native `carrying.slot_count` (useful for normalizing characters with fewer than 3 slots), and manage each slot (weapon ID, quantity, locked state)  
   - Adjust HP, speed bonus, gender, pet flags, and status flags
 
 - **Entity Panel** (visual graphics view)  
@@ -112,8 +112,18 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
 - All editable fields (text boxes, spin boxes, check boxes) can be modified directly and are written to memory automatically on commit.  
 - The "Base / Temporary / Bonus" columns in the stats table can be edited by double-clicking; the effective value is calculated automatically. Note that "Temporary" values are usually controlled by status flags, so manually changing them is often not meaningful.  
 - The "Known" column can be checked to change whether a character stat is known.  
-- Clicking a weapon slot button opens the weapon selection dialog, where you can choose from the loaded weapon list. The dialog shows a weapon sprite preview, raw stats (shot power, cooldown, reload, capacity, penetration, etc.), and calculated melee/ranged DPS. The weapon-spawn preview also uses the real weapon sprite.  
+- Clicking a weapon slot button opens the weapon selection dialog, where you can choose from the loaded weapon list. The dialog shows the real weapon sprite, raw stats (shot power, shot knockback, projectile radius, blast factor, reload, capacity, penetration, aim fields, etc.), and melee/ranged DPS derived from the native formula. The weapon-spawn preview also uses the real weapon sprite.  
 - When modifying status flags (Status 1 / Status 2), it is recommended to understand their meaning bit by bit.
+
+### Weapon Damage and DPS Model
+The right panel shows raw memory fields; DPS is derived from the native damage function (`sub_45DAE0`):
+
+- **Damage per hit** = `floor(min(power × random 1..5, power_max))`. A normal projectile's `power_max` is written as **5.0** by the projectile initializer, so no weapon can remove more than 5 HP per hit; a higher `shot_power` only makes it more likely to reach the cap across the 5 rolls.
+- **The firing cycle** of a gun is driven by `reload` (`cooldown` is melee-only); each shot spends `shell_count` rounds (0 counts as 1), each round fires `projectiles` pellets (0 counts as 1), and reload time is amortized over the effective capacity (`revolver` when non-zero, otherwise `ammo_max`).
+- **Penetration creates a new projectile**: its power, knockback and `shoot_thru` are multiplied by **0.82**, `power_max` is reset to 5.0, and its `lasthit_id` is brand new, so the same zombie loses HP a second time (the original projectile keeps its `lasthit_id` and cannot hit that target again). The **“hits per shot” (1–3)** control at the top of the dialog models this; a larger projectile radius (`+0x114`) and a higher `shoot_thru` make chained penetration more likely.
+- **Aiming**: weapons with `targeting = 1` get aim assist against zombies when the angle between the target and the aim direction is ≤ `range_cone × 0.5` (furniture never triggers it). There is no random hit chance — a projectile must geometrically touch the target.
+- **Melee attack interval** = `clamp(cooldown, 0.6, 5.0)` seconds (further scaled by character stats; the tool assumes a factor of 1), so melee DPS is a theoretical ceiling that fatigue lowers in practice — melee is therefore not validated in-game.
+- **Not included**: the native damage function does not read distance, so projectile power never decays in flight; perks are script-level modifiers of `hitcheck.power` (RETINA ×1.5, TRACHEA ×0.75, PANCREAS ×0.5, The Big Shot ×(1 + 0.17 × stat)) and are excluded from base weapon DPS; damage dealt to *other* targets by penetration is excluded from single-target DPS. Floating damage numbers are also clamped by the target's remaining HP, so measurements on low-HP targets read low by nature.
 
 ### Entity Operations (Visual View)
 - In the **"Entity"** tab, first filter the area of interest via the "Area" drop-down (default is "All").  
@@ -171,7 +181,7 @@ Click **"Settings"** to adjust pool counts, refresh frequency, and UI language. 
 | `Memory/memorymanager.cpp/.h` | Low-level wrappers for process enumeration, attach/detach, memory read/write, entity allocation/free, etc. |
 | `Memory/gamedatareader.cpp/.h` | Reads/writes game data structures (characters, entities, global state, etc.) according to offsets |
 | `Delegates/spinboxdelegate.cpp/.h` | Delegate that provides a QSpinBox editor for tables |
-| `WeaponDialog/weapondialog.cpp/.h` | Weapon selection dialog; shows a sprite preview, weapon stats, and calculated DPS |
+| `WeaponDialog/weapondialog.cpp/.h` | Weapon selection dialog; shows the sprite, raw stats, damage expectation capped at `power_max = 5.0`, and DPS (including the penetration chain and “hits per shot”) |
 | `Languages/` | Qt translation files (`.ts`; supports English, Chinese, and Japanese) |
 | `config.json` | Automatically generated/read configuration file; stores offsets, refresh interval, language, etc. |
 | `CMakeLists.txt` | Main CMake project configuration file |

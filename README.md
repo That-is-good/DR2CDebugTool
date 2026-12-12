@@ -18,8 +18,8 @@ Each language version contains detailed feature descriptions, usage guides, proj
 ## ✨ Key Features
 
 - **Process Management** – enumerate system processes, filter by name/PID, attach/detach with one click; automatically detaches when the target process exits
-- **Character Editing** – modify 13 core attributes (base/temp/bonus + known flag), 8 resources, weapon slot count (0–3) and slot contents (weapon ID, quantity, lock), health, speed, gender, pet, and status flags; party members are marked with **★** in the character drop-down
-- **Weapon Inspection** – the weapon picker shows the actual weapon sprite plus raw stats (shot power, cooldown, reload, capacity, penetration, projectiles, etc.) and calculated melee/ranged DPS; weapon entities spawned from the panel preview their real sprite
+- **Character Editing** – modify 13 core attributes (base/temp/bonus + known flag), 8 resources, weapon slot count (0–3, native `carrying.slot_count`) and slot contents (weapon ID, quantity, lock), health, speed, gender, pet, and status flags; party members are marked with **★** in the character drop-down
+- **Weapon Inspection** – the weapon picker shows the actual weapon sprite plus raw stats (shot power, shot knockback, projectile radius `+0x114`, blast factor, reload, capacity, penetration, projectiles, aim fields, etc.) and melee/ranged DPS derived from the native formula `floor(min(power × 1..5, power_max))` with `power_max = 5.0`; a “hits per shot” control (1–3) covers penetration creating a new projectile (power/knockback/`shoot_thru` × 0.82, `power_max` reset, fresh `lasthit_id`, so the same zombie loses HP twice); weapon entities spawned from the panel preview their real sprite
 - **Entity Visualization** – display entities as icons on a map grid; support select / zoom / pan modes; **drag‑and‑drop to move entities** (single or multi‑selection); right‑click menu offers:
   - Set as Center (target marker with yellow circle)
   - Flags (no collision, invisible, not drawn, no hit, no pickup, glow)

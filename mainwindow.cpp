@@ -3,12 +3,18 @@
 #include "Interaction/gameoverlay.h"
 #include <algorithm>
 #include <random>
+#include <cmath>
 #include <QSet>
 #include <QDialog>
 #include <QFormLayout>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QVBoxLayout>
+#include <QFileDialog>
+#include <QTextStream>
+#include <QDateTime>
+#include <QMenu>
+#include <QAction>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QGraphicsRectItem>
@@ -254,6 +260,10 @@ void MainWindow::setupUI()
     onEntityModeChanged();
     setControlsEnabled(false);
     m_refreshTimer->setInterval(500);
+
+    QMenu *fileMenu = ui->menubar->addMenu(tr("文件"));
+    QAction *exportAction = fileMenu->addAction(tr("导出数据..."));
+    connect(exportAction, &QAction::triggered, this, &MainWindow::onExportData);
 
     // 世界交互：覆盖在游戏窗口上的透明层（悬停高亮 + 拖拽），开关在设置里
     m_overlay = new GameOverlay(m_memMgr, this);
@@ -2396,4 +2406,234 @@ void MainWindow::refreshAll()
     onRefreshTimerChara();
     onRefreshTimerEntity();
     onRefreshTimerMission();
+}
+
+void MainWindow::onExportData()
+{
+    if (!isAttached()) {
+        QMessageBox::information(this, tr("提示"), tr("请先附加游戏进程"));
+        return;
+    }
+
+    const QString root = QFileDialog::getExistingDirectory(this, tr("选择导出目录"));
+    if (root.isEmpty()) return;
+
+    const QString folder = QDir(root).filePath(
+        QStringLiteral("DR2C_Export_%1")
+            .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"))));
+    if (!QDir().mkpath(folder)) {
+        QMessageBox::warning(this, tr("导出失败"), tr("无法创建目录：%1").arg(folder));
+        return;
+    }
+
+    auto cell = [](const QString &text) {
+        QString value = text;
+        value.replace('"', QStringLiteral("\"\""));
+        if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r'))
+            return QStringLiteral("\"") + value + QStringLiteral("\"");
+        return value;
+    };
+    auto hexAddr = [](quint64 addr) {
+        return QStringLiteral("0x%1").arg(addr, 0, 16);
+    };
+    auto f3 = [](double v) { return QString::number(v, 'f', 3); };
+
+    auto writeCsv = [&](const QString &fileName, const QStringList &header,
+                        const QVector<QStringList> &rows) -> bool {
+        QFile file(QDir(folder).filePath(fileName));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QMessageBox::warning(this, tr("导出失败"),
+                                 tr("无法写入 %1：%2").arg(fileName, file.errorString()));
+            return false;
+        }
+        QTextStream out(&file);
+        out.setGenerateByteOrderMark(true);
+        out << header.join(',') << "\r\n";
+        for (const QStringList &row : rows)
+            out << row.join(',') << "\r\n";
+        return true;
+    };
+
+    // 角色
+    QStringList charHeader{QStringLiteral("pool_index"), QStringLiteral("addr"),
+                           QStringLiteral("id0"), QStringLiteral("id1"),
+                           QStringLiteral("name"), QStringLiteral("perk"),
+                           QStringLiteral("trait"), QStringLiteral("health"),
+                           QStringLiteral("female"), QStringLiteral("pet"),
+                           QStringLiteral("slot_count"), QStringLiteral("speed_bonus"),
+                           QStringLiteral("mod_flags0"), QStringLiteral("mod_flags1")};
+    for (const QString &n : statNames) {
+        charHeader << QStringLiteral("stat_%1_known").arg(n)
+                   << QStringLiteral("stat_%1_base").arg(n)
+                   << QStringLiteral("stat_%1_temp").arg(n)
+                   << QStringLiteral("stat_%1_bonus").arg(n);
+    }
+    for (const QString &n : resourceNames)
+        charHeader << QStringLiteral("resource_%1").arg(n);
+    for (int s = 0; s < 3; ++s) {
+        charHeader << QStringLiteral("slot%1_weapon_id").arg(s)
+                   << QStringLiteral("slot%1_count").arg(s)
+                   << QStringLiteral("slot%1_lock").arg(s);
+    }
+
+    QVector<QStringList> charRows;
+    for (int i = 0; i < m_charCache.size(); ++i) {
+        const CharacterData &ch = m_charCache[i];
+        if (ch.addr == 0 && ch.name.isEmpty()) continue;
+        QStringList row;
+        row << QString::number(i) << hexAddr(ch.addr)
+            << QString::number(ch.id[0]) << QString::number(ch.id[1])
+            << cell(ch.name) << cell(ch.perk) << cell(ch.trait)
+            << QString::number(ch.health)
+            << QString::number(ch.femalePet[0]) << QString::number(ch.femalePet[1])
+            << QString::number(ch.slotCount) << f3(ch.speed_bonus)
+            << QString::number(ch.mod_flags[0]) << QString::number(ch.mod_flags[1]);
+        for (int k = 0; k < statNames.size(); ++k) {
+            row << QString::number(ch.stats[0][k]) << QString::number(ch.stats[1][k])
+                << QString::number(ch.stats[2][k]) << QString::number(ch.stats[3][k]);
+        }
+        for (int k = 0; k < resourceNames.size(); ++k)
+            row << QString::number(ch.resource[k]);
+        for (int s = 0; s < 3; ++s) {
+            row << QString::number(ch.weaponslots[s][1])
+                << QString::number(ch.weaponslots[s][0])
+                << QString::number(ch.weaponslots[s][2]);
+        }
+        charRows << row;
+    }
+
+    // 武器
+    QStringList weaponHeader{QStringLiteral("index"), QStringLiteral("name"),
+                             QStringLiteral("sprite_id"), QStringLiteral("script_fire"),
+                             QStringLiteral("cooldown"), QStringLiteral("power"),
+                             QStringLiteral("knockback"), QStringLiteral("melee_extra_hits"),
+                             QStringLiteral("melee_extra_chance"), QStringLiteral("melee_range"),
+                             QStringLiteral("shot_power"), QStringLiteral("shot_knockback"),
+                             QStringLiteral("bullet_rad"), QStringLiteral("boom_factor"),
+                             QStringLiteral("shoot_thru"), QStringLiteral("shoot_thru_scale"),
+                             QStringLiteral("reload"), QStringLiteral("ammo_max"),
+                             QStringLiteral("revolver"), QStringLiteral("projectiles"),
+                             QStringLiteral("shell_count"), QStringLiteral("effective_capacity"),
+                             QStringLiteral("melee_interval"), QStringLiteral("melee_damage"),
+                             QStringLiteral("melee_dps"), QStringLiteral("melee_group_dps"),
+                             QStringLiteral("ranged_fire_interval"), QStringLiteral("reload_per_attack"),
+                             QStringLiteral("ranged_damage"), QStringLiteral("ranged_dps"),
+                             QStringLiteral("targeting"), QStringLiteral("gun_skill"),
+                             QStringLiteral("lock_drift"), QStringLiteral("range_guess"),
+                             QStringLiteral("range_cone"), QStringLiteral("range_aim_scale"),
+                             QStringLiteral("skill_angle_range")};
+
+    QVector<QStringList> weaponRows;
+    constexpr double kBaseAttackInterval = 0.6;
+    // 原生伤害 sub_45DAE0：每次命中 = floor(min(power × 随机 1~5, power_max))，
+    // 普通弹丸 power_max 固定 5.0，所以单次命中最多 5 点；这里按 5 种掷值取整后求期望
+    auto expectedHitDamage = [](double power) {
+        double sum = 0.0;
+        for (int roll = 1; roll <= 5; ++roll)
+            sum += std::floor(std::min(power * roll, 5.0));
+        return sum / 5.0;
+    };
+    constexpr double kMaxAttackInterval = 5.0;
+    for (const WeaponInfo &w : m_weaponInfos) {
+        const double meleeInterval =
+            qBound(kBaseAttackInterval, static_cast<double>(w.cooldown), kMaxAttackInterval);
+        const double expectedHits =
+            1.0 + static_cast<double>(w.meleeExtraHits) * static_cast<double>(w.meleeExtraChance);
+        const double meleeDamage = expectedHitDamage(static_cast<double>(w.power));
+        const double meleeDps = meleeDamage / meleeInterval;
+        const double groupDps = meleeDps * expectedHits;
+
+        const int shells = qMax<int>(w.shellCount, 1);
+        const int pellets = qMax<int>(w.projectiles, 1);
+        const int capacity = w.revolver > 0 ? w.revolver : w.ammoMax;
+        const double damagePerAttack =
+            expectedHitDamage(static_cast<double>(w.shotPower)) * pellets * shells;
+        const double reloadPerAttack = capacity > 0
+            ? static_cast<double>(w.reload) * shells / capacity
+            : static_cast<double>(w.reload) * shells;
+        const double fireInterval = w.reload > 0.0f
+            ? static_cast<double>(w.reload)
+            : qMax(static_cast<double>(w.cooldown), kBaseAttackInterval);
+        const double attackInterval = fireInterval + reloadPerAttack;
+        const double rangedDps =
+            attackInterval > 0.0001 ? damagePerAttack / attackInterval : 0.0;
+
+        QStringList row;
+        row << QString::number(w.index) << cell(w.name) << QString::number(w.spriteId)
+            << (w.wielderHandler != 0 ? QStringLiteral("1") : QStringLiteral("0"))
+            << f3(w.cooldown) << f3(w.power) << f3(w.knockback)
+            << QString::number(w.meleeExtraHits) << f3(w.meleeExtraChance) << f3(w.meleeRange)
+            << f3(w.shotPower) << f3(w.shotKnockback)
+            << f3(w.bulletRad) << f3(w.boomFactor)
+            << f3(w.shootThru) << f3(w.shootThruScale)
+            << f3(w.reload) << QString::number(w.ammoMax) << QString::number(w.revolver)
+            << QString::number(w.projectiles) << QString::number(w.shellCount)
+            << QString::number(capacity) << f3(meleeInterval) << f3(meleeDamage)
+            << f3(meleeDps) << f3(groupDps) << f3(fireInterval) << f3(reloadPerAttack)
+            << f3(damagePerAttack) << f3(rangedDps)
+            << QString::number(w.targeting) << QString::number(w.gunSkill)
+            << f3(w.lockDrift) << f3(w.rangeGuess) << f3(w.rangeCone)
+            << f3(w.rangeAimScale) << f3(w.skillAngleRange);
+        weaponRows << row;
+    }
+
+    // 实体（当前快照）
+    m_thingCache = m_gameData->readAllThings();
+    QStringList thingHeader{QStringLiteral("pool_index"), QStringLiteral("addr"),
+                            QStringLiteral("id"), QStringLiteral("type"),
+                            QStringLiteral("subtype"), QStringLiteral("type_string"),
+                            QStringLiteral("mapid"), QStringLiteral("layer"),
+                            QStringLiteral("sprite_id"), QStringLiteral("pos_x"),
+                            QStringLiteral("pos_y"), QStringLiteral("pos_z"),
+                            QStringLiteral("vel_x"), QStringLiteral("vel_y"),
+                            QStringLiteral("vel_z"), QStringLiteral("mass"),
+                            QStringLiteral("friction"), QStringLiteral("bounce_friction"),
+                            QStringLiteral("hitpoints"), QStringLiteral("amount"),
+                            QStringLiteral("loot"), QStringLiteral("walkover"),
+                            QStringLiteral("nocollide"), QStringLiteral("nopick"),
+                            QStringLiteral("no_hit"), QStringLiteral("no_do_damage"),
+                            QStringLiteral("ai_state"), QStringLiteral("glow"),
+                            QStringLiteral("rad_z"), QStringLiteral("chassis"),
+                            QStringLiteral("chassis_max"), QStringLiteral("engine"),
+                            QStringLiteral("engine_max"), QStringLiteral("armour"),
+                            QStringLiteral("armour_max"), QStringLiteral("speed"),
+                            QStringLiteral("speed_max"), QStringLiteral("repair"),
+                            QStringLiteral("mpg")};
+
+    QVector<QStringList> thingRows;
+    for (int i = 0; i < m_thingCache.size(); ++i) {
+        const ThingData &th = m_thingCache[i];
+        if (th.id == 0) continue;
+        QStringList row;
+        row << QString::number(i) << hexAddr(th.addr) << QString::number(th.id)
+            << QString::number(th.type[0]) << QString::number(th.type[1])
+            << cell(th.typeString) << QString::number(th.mapid) << QString::number(th.layer)
+            << QString::number(th.spriteid)
+            << f3(th.vec3d[0][0]) << f3(th.vec3d[0][1]) << f3(th.vec3d[0][2])
+            << f3(th.vec3d[1][0]) << f3(th.vec3d[1][1]) << f3(th.vec3d[1][2])
+            << f3(th.phy[0]) << f3(th.phy[1]) << f3(th.phy[2])
+            << QString::number(th.hitpoints) << QString::number(th.amount)
+            << QString::number(th.loot) << QString::number(th.walkover)
+            << QString::number(th.nocollide) << QString::number(th.nopick)
+            << QString::number(th.no_hit) << QString::number(th.no_do_damage)
+            << QString::number(th.ai_state) << QString::number(th.glow) << f3(th.rad_z)
+            << QString::number(th.chassis) << QString::number(th.chassis_max)
+            << QString::number(th.engine) << QString::number(th.engine_max)
+            << QString::number(th.armour) << QString::number(th.armour_max)
+            << QString::number(th.speed) << QString::number(th.speed_max)
+            << QString::number(th.repair) << f3(th.mpg);
+        thingRows << row;
+    }
+
+    if (!writeCsv(QStringLiteral("characters.csv"), charHeader, charRows)) return;
+    if (!writeCsv(QStringLiteral("weapons.csv"), weaponHeader, weaponRows)) return;
+    if (!writeCsv(QStringLiteral("things.csv"), thingHeader, thingRows)) return;
+
+    QMessageBox::information(
+        this, tr("导出完成"),
+        tr("已导出到：\n%1\n\n角色：%2 条\n武器：%3 条\n实体：%4 条")
+            .arg(folder)
+            .arg(charRows.size())
+            .arg(weaponRows.size())
+            .arg(thingRows.size()));
 }

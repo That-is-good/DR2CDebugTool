@@ -10,6 +10,9 @@
 #include <QListWidgetItem>
 #include <QTextBrowser>
 #include <QVBoxLayout>
+#include <QSpinBox>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -22,6 +25,19 @@ QString num(double value, int decimals)
 QString ratio(double value)
 {
     return QStringLiteral("%1 (%2%)").arg(num(value, 3)).arg(num(value * 100.0, 1));
+}
+
+// 原生伤害函数 sub_45DAE0：每次命中 = floor(min(power × 随机 1~5, power_max))。
+// 普通弹丸的 power_max 由 sub_460260 固定写入 5.0，因此单次命中最多 5 点。
+// 这里按 5 种掷值分别取整后求期望，例如 power 2.5 → (2+5+5+5+5)/5 = 4.4。
+constexpr double kProjectilePowerMax = 5.0;
+
+double expectedHitDamage(double power)
+{
+    double sum = 0.0;
+    for (int roll = 1; roll <= 5; ++roll)
+        sum += std::floor(std::min(power * roll, kProjectilePowerMax));
+    return sum / 5.0;
 }
 
 } // namespace
@@ -66,6 +82,19 @@ WeaponDialog::WeaponDialog(const QStringList &weaponNames,
     m_preview->setText(tr("无预览"));
     rightLayout->addWidget(m_preview, 0, Qt::AlignHCenter);
 
+    auto *hitRow = new QHBoxLayout();
+    hitRow->addWidget(new QLabel(tr("每次击发命中次数:"), this));
+    m_hitsPerShotSpin = new QSpinBox(this);
+    m_hitsPerShotSpin->setRange(1, 3);
+    m_hitsPerShotSpin->setValue(m_hitsPerShot);
+    m_hitsPerShotSpin->setToolTip(tr("同一目标在一次击发中被命中的次数。弹丸穿透时会新建一颗弹丸，"
+                                     "新弹丸的 lasthit_id 是全新的，所以能再次命中同一个僵尸；"
+                                     "原弹丸的 lasthit_id 未清零，不会对同一目标重复扣血。"
+                                     "穿透继续命中其他目标属于额外收益，单体 DPS 不统计。"));
+    hitRow->addWidget(m_hitsPerShotSpin);
+    hitRow->addStretch();
+    rightLayout->addLayout(hitRow);
+
     m_details = new QTextBrowser(this);
     m_details->setOpenExternalLinks(false);
     rightLayout->addWidget(m_details, 1);
@@ -75,6 +104,8 @@ WeaponDialog::WeaponDialog(const QStringList &weaponNames,
     connect(m_listWidget, &QListWidget::itemDoubleClicked, this, &WeaponDialog::onItemDoubleClicked);
     connect(m_listWidget, &QListWidget::currentItemChanged, this,
             &WeaponDialog::onCurrentItemChanged);
+    connect(m_hitsPerShotSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &WeaponDialog::onHitsPerShotChanged);
 
     refillList(QString());
 }
@@ -123,9 +154,17 @@ void WeaponDialog::onItemDoubleClicked(QListWidgetItem *item)
     }
 }
 
+void WeaponDialog::onHitsPerShotChanged(int value)
+{
+    m_hitsPerShot = value;
+    if (m_currentIndex >= 0)
+        showWeapon(m_currentIndex);
+}
+
 void WeaponDialog::showWeapon(int index)
 {
     m_selectedIndex = index;
+    m_currentIndex = index;
     const int pos = m_infoPos.value(index, -1);
     if (pos < 0 || pos >= m_infos.size()) {
         m_preview->setPixmap(QPixmap());
@@ -174,7 +213,7 @@ void WeaponDialog::showWeapon(int index)
                                         kMaxAttackInterval);
     const double expectedHits = 1.0 + static_cast<double>(weapon.meleeExtraHits)
                                         * static_cast<double>(weapon.meleeExtraChance);
-    const double meleeDamage = 3.0 * static_cast<double>(weapon.power);
+    const double meleeDamage = expectedHitDamage(weapon.power);
     const double meleeDps = meleeDamage / meleeInterval;
     const double groupDps = meleeDps * expectedHits;
 
@@ -185,24 +224,39 @@ void WeaponDialog::showWeapon(int index)
     addRow(tr("击退力"), num(weapon.knockback, 3));
     addRow(tr("群体攻击"), QString::number(weapon.meleeExtraHits));
     addRow(tr("群体攻击概率"), ratio(weapon.meleeExtraChance));
-    addRow(tr("群体DPS期望"), tr("%1（命中期望 %2）")
-                                  .arg(num(groupDps, 2), num(expectedHits, 2)));
+    addRow(tr("群体DPS期望（理论）"), tr("%1（命中期望 %2）")
+                                         .arg(num(groupDps, 2), num(expectedHits, 2)));
     addRow(tr("攻击范围"), num(weapon.meleeRange, 3));
-    addRow(tr("单次理论伤害"), num(meleeDamage, 2));
-    addRow(tr("单体近战DPS"), num(meleeDps, 2));
+    addRow(tr("单次命中伤害期望"), num(meleeDamage, 2));
+    addRow(tr("单体近战DPS（理论上限）"), num(meleeDps, 2));
 
     // 枪械：
     // 每次击发消耗 shell_count 发弹药（0 按 1），每发弹丸数为 projectiles（0 按 1）。
-    // 弹容量：有转轮发数时按 revolver，否则按 ammo_max；换弹按弹容量均摊。
+    // 弹容量：有转轮发数时按 revolver，否则按 ammo_max。
+    // 实测表明枪械的射击循环取 reload（0x174），cooldown（0x084）只用于近战。
     const int shellsPerAttack = qMax<int>(weapon.shellCount, 1);
     const int pelletsPerShell = qMax<int>(weapon.projectiles, 1);
     const int capacity = weapon.revolver > 0 ? weapon.revolver : weapon.ammoMax;
-    const double damagePerAttack = 3.0 * static_cast<double>(weapon.shotPower)
-                                   * pelletsPerShell * shellsPerAttack;
+    const int hitsPerShot = m_hitsPerShot;
+    // 穿透链：穿透时新建弹丸，威力 ×0.82、power_max 重置回 5.0，
+    // 所以同一目标的第 2、3 次命中威力依次衰减。
+    double chainDamage = 0.0;
+    double chainPower = weapon.shotPower;
+    QStringList chainParts;
+    for (int k = 0; k < hitsPerShot; ++k) {
+        const double dmg = expectedHitDamage(chainPower);
+        chainDamage += dmg;
+        chainParts << num(dmg, 2);
+        chainPower *= 0.82;
+    }
+    const double damagePerHit = expectedHitDamage(weapon.shotPower);
+    const double damagePerAttack = chainDamage * pelletsPerShell * shellsPerAttack;
     const double reloadPerAttack = capacity > 0
         ? static_cast<double>(weapon.reload) * shellsPerAttack / capacity
         : static_cast<double>(weapon.reload) * shellsPerAttack;
-    const double fireInterval = qMax(static_cast<double>(weapon.cooldown), kBaseAttackInterval);
+    const double fireInterval = weapon.reload > 0.0f
+        ? static_cast<double>(weapon.reload)
+        : qMax(static_cast<double>(weapon.cooldown), kBaseAttackInterval);
     const double attackInterval = fireInterval + reloadPerAttack;
     const double rangedDps = attackInterval > 0.0001 ? damagePerAttack / attackInterval : 0.0;
 
@@ -210,10 +264,14 @@ void WeaponDialog::showWeapon(int index)
     if (weapon.wielderHandler != 0)
         addRow(tr("脚本开火"), tr("是（伤害可能被脚本覆盖，DPS 仅供参考）"));
     addRow(tr("射击威力"), num(weapon.shotPower, 3));
+    addRow(tr("单次命中伤害期望"), tr("%1（power_max 5.0 截断）").arg(num(damagePerHit, 2)));
+    addRow(tr("伤害上限 power_max"), tr("5.0（普通弹丸初始化固定，穿透后重置为 5.0）"));
+    addRow(tr("弹丸半径（+0x114）"), num(weapon.bulletRad, 3));
+    addRow(tr("爆炸系数 boom_factor"), num(weapon.boomFactor, 3));
     addRow(tr("射击击退"), num(weapon.shotKnockback, 3));
     addRow(tr("普通穿透"), ratio(weapon.shootThru));
     addRow(tr("线性穿透缩放"), tr("%1（属性按 1 计）").arg(num(weapon.shootThruScale, 3)));
-    addRow(tr("换弹时间"), tr("%1 秒").arg(num(weapon.reload, 3)));
+    addRow(tr("换弹时间（兼射击循环）"), tr("%1 秒").arg(num(weapon.reload, 3)));
     addRow(tr("弹匣容量（ammo_max）"), QString::number(weapon.ammoMax));
     addRow(tr("转轮发数（revolver）"), QString::number(weapon.revolver));
     addRow(tr("弹丸数（projectiles）"), QString::number(weapon.projectiles));
@@ -221,16 +279,44 @@ void WeaponDialog::showWeapon(int index)
     addRow(tr("有效弹容量"), QStringLiteral("%1（%2）")
                                   .arg(capacity)
                                   .arg(weapon.revolver > 0 ? tr("转轮发数") : tr("弹匣容量")));
-    addRow(tr("射击间隔"), tr("%1 秒").arg(num(fireInterval, 3)));
+    addRow(tr("射击间隔"), tr("%1 秒（取 reload）").arg(num(fireInterval, 3)));
     addRow(tr("每次攻击换弹均摊"), tr("%1 秒").arg(num(reloadPerAttack, 3)));
-    addRow(tr("每次攻击理论伤害"), num(damagePerAttack, 2));
-    addRow(tr("单体远程DPS"), tr("%1（全弹丸命中，含换弹）").arg(num(rangedDps, 2)));
+    addRow(tr("每次击发命中次数"), QString::number(hitsPerShot));
+    addRow(tr("穿透链单目标伤害"), hitsPerShot > 1
+                                       ? tr("%1（%2）")
+                                             .arg(num(chainDamage, 2), chainParts.join(QStringLiteral(" + ")))
+                                       : num(chainDamage, 2));
+    addRow(tr("每次攻击理论伤害"), tr("%1（%2 弹丸 × %3 次命中）")
+                                       .arg(num(damagePerAttack, 2))
+                                       .arg(pelletsPerShell * shellsPerAttack)
+                                       .arg(hitsPerShot));
+    addRow(tr("单体远程DPS（理论上限）"), tr("%1（单目标、全弹丸命中，不含穿透额外目标）")
+                                             .arg(num(rangedDps, 2)));
+
+    addSection(tr("瞄准 / 命中"));
+    addRow(tr("瞄准辅助 targeting"), weapon.targeting ? tr("是（对僵尸启用）") : tr("否"));
+    addRow(tr("枪械技能 gun_skill"), weapon.gunSkill ? tr("是") : tr("否"));
+    addRow(tr("准星漂移 lock_drift"), num(weapon.lockDrift, 3));
+    addRow(tr("预判距离 range_guess"), num(weapon.rangeGuess, 2));
+    addRow(tr("瞄准锥角 range_cone"), num(weapon.rangeCone, 2));
+    addRow(tr("锥角半角（×0.5）"), num(weapon.rangeCone * 0.5, 2));
+    addRow(tr("瞄准缩放 range_aim_scale"), num(weapon.rangeAimScale, 2));
+    addRow(tr("技能角度范围 skill_angle_range"), num(weapon.skillAngleRange, 2));
 
     addSection(tr("说明"));
-    addRow(tr("伤害口径"), tr("随机伤害 1~5 的均值 3，未计入角色属性加成"));
-    addRow(tr("实测对比"), tr("游戏内伤害数字会被目标剩余血量截断，高伤害武器实测值会偏低"));
-    addRow(tr("近战间隔"), tr("冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）"));
-    addRow(tr("远程DPS"), tr("全弹丸命中，换弹时间按弹容量均摊到每次攻击"));
+    addRow(tr("伤害口径"), tr("每次命中 = floor(min(power × 随机 1~5, power_max))；普通弹丸 power_max 固定 5.0，"
+                              "近战/枪械共用，Strength 不影响伤害"));
+    addRow(tr("命中判定"), tr("没有随机命中率：弹丸几何上碰到目标才算命中；targeting=1 时对僵尸有瞄准辅助，"
+                              "判定 |目标角度 − 瞄准角度| ≤ range_cone × 0.5，家具不触发"));
+    addRow(tr("实测对比"), tr("伤害数字会被目标剩余血量截断；单发威力超过 5 后实际每击最多 5 点"));
+    addRow(tr("近战间隔"), tr("冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）；疲劳会拉低实际输出"));
+    addRow(tr("枪械射速"), tr("由 reload 决定，cooldown 只用于近战"));
+    addRow(tr("穿透"), tr("穿透时新建一颗弹丸，power/击退/shoot_thru × 0.82、power_max 重置为 5.0，"
+                          "lasthit_id 全新，因此同一目标会被再打一次，这就是“每次击发命中次数”"));
+    addRow(tr("弹丸半径"), tr("+0x114 写入弹丸 hitcheck.rad（+0x11C），决定碰撞半径，"
+                              "配合 shoot_thru 决定能否继续穿透到下一个目标；它不是 DF 注册字段"));
+    addRow(tr("远程DPS"), tr("理论上限：全弹丸命中、无距离衰减；射击间隔取 reload，换弹按弹容量均摊；"
+                             "未计入 Perk（RETINA ×1.5、TRACHEA ×0.75、PANCREAS ×0.5 等脚本修正）"));
 
     const QString html = QStringLiteral(
         "<html><body style=\"font-family:Consolas,'Microsoft YaHei';font-size:12px;\">"

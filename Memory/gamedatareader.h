@@ -22,6 +22,7 @@ constexpr quint32 MeleeRange        = 0x0B0; // float
 constexpr quint32 MeleeExtraChance  = 0x0B8; // float
 constexpr quint32 MeleeExtraHits    = 0x0FC; // uint8
 constexpr quint32 WielderHandler    = 0x0F8; // uint32 自定义开火脚本指针
+constexpr quint32 BulletRad         = 0x114; // float 弹丸半径（内部字段，非 DF 命名）
 constexpr quint32 ShootThru         = 0x118; // float
 constexpr quint32 Power             = 0x11C; // float
 constexpr quint32 Knockback         = 0x124; // float
@@ -33,6 +34,14 @@ constexpr quint32 ShellCount        = 0x16A; // uint8
 constexpr quint32 ShotPower         = 0x170; // float
 constexpr quint32 Reload            = 0x174; // float
 constexpr quint32 ShootThruScale    = 0x1A4; // float（skill_shoot_thru_scale）
+constexpr quint32 BoomFactor        = 0x1AC; // float（DF 的 boom_factor）
+constexpr quint32 GunSkill          = 0x166; // uint8
+constexpr quint32 Targeting         = 0x167; // uint8 对僵尸启用瞄准辅助
+constexpr quint32 LockDrift         = 0x16C; // float
+constexpr quint32 RangeGuess        = 0x190; // float
+constexpr quint32 RangeCone         = 0x194; // float
+constexpr quint32 RangeAimScale     = 0x198; // float
+constexpr quint32 SkillAngleRange   = 0x1A0; // float
 }
 
 // 武器池中的一项。spriteId 取自 WeaponPool[i] + 0x5C（InitWeaponThing 用它
@@ -59,6 +68,17 @@ struct WeaponInfo {
     quint8 revolver = 0;             // +0x169 转轮发数
     quint8 shellCount = 0;           // +0x16A 每次击发弹药数
     quint32 wielderHandler = 0;      // +0x0F8 非 0 表示使用自定义开火脚本
+    float bulletRad = 0.0f;          // +0x114 弹丸半径（开火时写入弹丸 +0x11C）
+    float boomFactor = 0.0f;         // +0x1AC DF boom_factor
+
+    // 瞄准/命中相关（命中是几何判定，不是随机命中率）
+    quint8 gunSkill = 0;             // +0x166
+    quint8 targeting = 0;            // +0x167 对僵尸启用瞄准辅助
+    float lockDrift = 0.0f;          // +0x16C
+    float rangeGuess = 0.0f;         // +0x190
+    float rangeCone = 0.0f;          // +0x194
+    float rangeAimScale = 0.0f;      // +0x198
+    float skillAngleRange = 0.0f;    // +0x1A0
 };
 
 class GameDataReader : public QObject

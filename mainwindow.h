@@ -81,6 +81,7 @@ private slots:
     void onCharacterResourceChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onCharacterWeaponChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onSlotCountChanged(int count);
+    void onExportData();
 
     // 实体 - 过滤 / 模式
     void onEntityAreaFilterChanged(int index);

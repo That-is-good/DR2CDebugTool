@@ -610,6 +610,15 @@ QVector<WeaponInfo> GameDataReader::readAllWeaponInfo() const
         readWeaponField(base, poolSize, record, WeaponField::Revolver, info.revolver);
         readWeaponField(base, poolSize, record, WeaponField::ShellCount, info.shellCount);
         readWeaponField(base, poolSize, record, WeaponField::WielderHandler, info.wielderHandler);
+        readWeaponField(base, poolSize, record, WeaponField::BulletRad, info.bulletRad);
+        readWeaponField(base, poolSize, record, WeaponField::BoomFactor, info.boomFactor);
+        readWeaponField(base, poolSize, record, WeaponField::GunSkill, info.gunSkill);
+        readWeaponField(base, poolSize, record, WeaponField::Targeting, info.targeting);
+        readWeaponField(base, poolSize, record, WeaponField::LockDrift, info.lockDrift);
+        readWeaponField(base, poolSize, record, WeaponField::RangeGuess, info.rangeGuess);
+        readWeaponField(base, poolSize, record, WeaponField::RangeCone, info.rangeCone);
+        readWeaponField(base, poolSize, record, WeaponField::RangeAimScale, info.rangeAimScale);
+        readWeaponField(base, poolSize, record, WeaponField::SkillAngleRange, info.skillAngleRange);
         result.append(info);
     }
     return result;

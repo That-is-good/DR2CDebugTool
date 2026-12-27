@@ -554,11 +554,14 @@ void SpawnDialog::onSetScriptClicked(int slot)
     if (picker.exec() != QDialog::Accepted)
         return;
     const QString word = picker.selectedWord().trimmed();
-    QString expr = picker.selectedExpr().trimmed();
     if (word.isEmpty())
         return;
+    QString expr = picker.selectedExpr().trimmed();
     if (expr.isEmpty())
         expr = QStringLiteral("' %1").arg(word);
+    expr = resolveScriptExpr(m_wordIndex, slot, word, expr, m_memMgr, m_gameData, this);
+    if (expr.isEmpty())
+        return;
 
     // 修改模式：直接让游戏解释器绑定到当前实体，然后读回实际指针地址
     if (!m_memMgr || !m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
@@ -572,6 +575,12 @@ void SpawnDialog::onSetScriptClicked(int slot)
     }
 
     const ThingData before = m_gameData->readThing(m_editThingAddr);
+    if (before.id == 0 || before.id != m_editThingId) {
+        // 临时加载区域脚本可能重置地图，导致目标实体消失或槽位被复用
+        QMessageBox::warning(this, tr("无法设置脚本"),
+                             tr("目标实体已失效（可能被场景重置或释放），请关闭对话框后重新选择实体。"));
+        return;
+    }
     const quint32 oldPtr = (slot == 0) ? before.cyoa : (slot == 1 ? before.events : before.action);
     const QString cmd = QStringLiteral("%1 %2 #thing %3")
                             .arg(expr)

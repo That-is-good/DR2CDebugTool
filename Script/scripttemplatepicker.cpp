@@ -10,6 +10,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -44,6 +45,63 @@ QString scopeSuffix(const QStringList &scope)
 QString scopedWordExpr(const QStringList &scope, const QString &name)
 {
     return scopePrefix(scope) + QStringLiteral("' ") + name + scopeSuffix(scope);
+}
+
+// 选一个宿主实体，仅临时借用它的 amount 字段传递探测结果（结束还原）
+ThingData pickScratchHost(GameDataReader *gameData, quint32 preferredThingId,
+                          quint64 preferredThingAddr)
+{
+    ThingData host;
+    if (gameData && gameData->isAttached()) {
+        const QList<ThingData> things = gameData->readAllThings();
+        int fallback = -1;
+        for (int i = 0; i < things.size(); ++i) {
+            if (things.at(i).id == 0)
+                continue;
+            if (things.at(i).type[0] == 5) { // 优先家具，amount 通常无实际影响且相对稳定
+                host = things.at(i);
+                break;
+            }
+            if (fallback < 0 && things.at(i).type[0] != 3) // 避免借用拾取物/物品
+                fallback = i;
+        }
+        if (host.id == 0 && fallback >= 0)
+            host = things.at(fallback);
+    }
+    if (host.id == 0 && preferredThingId != 0 && preferredThingAddr != 0 && gameData) {
+        ThingData t = gameData->readThing(preferredThingAddr);
+        if (t.id != 0 && t.type[0] != 3)
+            host = t;
+    }
+    if (host.id == 0 && preferredThingId != 0 && preferredThingAddr != 0 && gameData)
+        host = gameData->readThing(preferredThingAddr);
+    return host;
+}
+
+bool isHostAlive(GameDataReader *gameData, const ThingData &host)
+{
+    return gameData && host.addr != 0 && gameData->readThing(host.addr).id == host.id;
+}
+
+// 去重并去掉空占位项，避免生成无效的 scope 表达式
+QStringList normalizeScope(const QStringList &scope)
+{
+    QStringList result;
+    for (const QString &ns : scope) {
+        if (!ns.isEmpty())
+            result.append(ns);
+    }
+    return result;
+}
+
+// 取引用处词表栈的最内层命名空间（比整串嵌套更稳，减少无效命名空间导致的词表栈污染）
+QStringList innermostRefScope(const QStringList &scope)
+{
+    for (int i = scope.size() - 1; i >= 0; --i) {
+        if (!scope.at(i).isEmpty())
+            return QStringList() << scope.at(i);
+    }
+    return QStringList();
 }
 
 } // namespace
@@ -92,7 +150,8 @@ ScriptTemplateDialog::ScriptTemplateDialog(const DfWordIndex *index, int slot,
     topLayout->addWidget(m_search, 1);
     m_showAll = new QCheckBox(tr("显示全部脚本词"), this);
     m_showAll->setToolTip(tr("默认只列出经 find 探测在当前词表中可用、且脚本里用于 %1 槽位的模板；\n"
-                             "勾选后列出从 .df 读取到的全部脚本词（不保证当前可用）。")
+                             "勾选后列出从 .df 读取到的全部脚本词（按定义命名空间生成表达式），\n"
+                             "确认时会校验是否已加载，未加载可临时用 $load 加载其来源文件。")
                               .arg(m_slotName));
     topLayout->addWidget(m_showAll);
     layout->addLayout(topLayout);
@@ -199,8 +258,8 @@ void ScriptTemplateDialog::reload()
 
     QString info;
     if (showAll) {
-        info = tr("正在显示从 .df 读取到的全部脚本词（未探测可用性）；"
-                  "词不在当前词表时绑定会报 word not found。");
+        info = tr("正在显示从 .df 读取到的全部脚本词；已加载的词按定义命名空间生成表达式，"
+                  "未加载的词在确认时会提示是否用 $load 临时加载其来源文件。");
     } else if (m_probed) {
         info = tr("已用 find 探测当前词表：可用于 %1 槽位且脚本里实际使用的模板共 %2 个。")
                    .arg(m_slotName)
@@ -250,32 +309,7 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
     };
 
     const QList<DfHandlerCandidate> candidates = wordIndex->handlerCandidates(slot);
-
-    // 选一个宿主实体，仅临时借用它的 amount 字段传递探测结果（结束还原）
-    ThingData host;
-    if (gameData && gameData->isAttached()) {
-        const QList<ThingData> things = gameData->readAllThings();
-        int fallback = -1;
-        for (int i = 0; i < things.size(); ++i) {
-            if (things.at(i).id == 0)
-                continue;
-            if (things.at(i).type[0] == 5) { // 优先家具，amount 通常无实际影响且相对稳定
-                host = things.at(i);
-                break;
-            }
-            if (fallback < 0 && things.at(i).type[0] != 3) // 避免借用拾取物/物品
-                fallback = i;
-        }
-        if (host.id == 0 && fallback >= 0)
-            host = things.at(fallback);
-    }
-    if (host.id == 0 && preferredThingId != 0 && preferredThingAddr != 0 && gameData) {
-        ThingData t = gameData->readThing(preferredThingAddr);
-        if (t.id != 0 && t.type[0] != 3)
-            host = t;
-    }
-    if (host.id == 0 && preferredThingId != 0 && preferredThingAddr != 0 && gameData)
-        host = gameData->readThing(preferredThingAddr);
+    const ThingData host = pickScratchHost(gameData, preferredThingId, preferredThingAddr);
 
     const bool canProbe = host.id != 0 && host.addr != 0 && memMgr && gameData
                           && memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe);
@@ -298,15 +332,8 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
             // 避免每个候选都等一帧消息泵，也避免使用不接受裸整数地址的 !。
             struct ProbeAttempt {
                 int candidate;
-                int kind; // 0=引用处词表栈 1=根词表 2=cyoa 词表
+                int kind; // 0=引用处最内层词表 1=根词表 2=cyoa 词表
                 QStringList scope;
-            };
-            auto hasNamespace = [](const QStringList &scope) {
-                for (const QString &ns : scope) {
-                    if (!ns.isEmpty())
-                        return true;
-                }
-                return false;
             };
 
             QList<ProbeAttempt> attempts;
@@ -320,20 +347,24 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
             };
             for (int i = 0; i < candidates.size(); ++i) {
                 const DfHandlerCandidate &c = candidates.at(i);
-                appendAttempt(i, 0, c.scope);
-                if (hasNamespace(c.scope))
+                const QStringList inner = innermostRefScope(c.scope);
+                appendAttempt(i, 0, inner);
+                if (!inner.isEmpty())
                     appendAttempt(i, 1, QStringList());
-                const bool cyoaOnly = c.scope.size() == 1
-                                      && c.scope.at(0) == QStringLiteral("cyoa");
+                const bool cyoaOnly = inner.size() == 1
+                                      && inner.at(0) == QStringLiteral("cyoa");
                 if (slot == 0 && !cyoaOnly)
                     appendAttempt(i, 2, QStringList() << QStringLiteral("cyoa"));
             }
 
             QList<int> chosenKind;
-            for (int i = 0; i < candidates.size(); ++i)
+            QList<QStringList> chosenScope;
+            for (int i = 0; i < candidates.size(); ++i) {
                 chosenKind.append(-1);
+                chosenScope.append(QStringList());
+            }
             auto hostStillValid = [gameData, &host]() {
-                return gameData->readThing(host.addr).id == host.id;
+                return isHostAlive(gameData, host);
             };
 
             bool hostLost = false;
@@ -374,8 +405,10 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
                     if ((mask & (1u << b)) == 0)
                         continue;
                     const ProbeAttempt &a = attempts.at(start + b);
-                    if (chosenKind.at(a.candidate) < 0)
+                    if (chosenKind.at(a.candidate) < 0) {
                         chosenKind[a.candidate] = a.kind;
+                        chosenScope[a.candidate] = a.scope;
+                    }
                 }
                 start = end;
             }
@@ -387,7 +420,7 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
                     const DfHandlerCandidate &c = candidates.at(i);
                     const int kind = chosenKind.at(i);
                     if (kind == 0)
-                        addItem(c, scopedWordExpr(c.scope, c.name));
+                        addItem(c, scopedWordExpr(chosenScope.at(i), c.name));
                     else if (kind == 1)
                         addItem(c, QStringLiteral("' %1").arg(c.name));
                     else if (kind == 2)
@@ -403,9 +436,142 @@ ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
     }
 
     if (!result.probed) {
-        // 无法探测时退回静态候选（表达式仍带上引用处词表栈），并在选择框里提示
+        // 无法探测时退回静态候选（用最内层命名空间生成表达式），并在选择框里提示
         for (const DfHandlerCandidate &c : candidates)
-            addItem(c, scopedWordExpr(c.scope, c.name));
+            addItem(c, scopedWordExpr(innermostRefScope(c.scope), c.name));
     }
     return result;
+}
+
+QString resolveScriptExpr(const DfWordIndex *wordIndex, int slot, const QString &word,
+                          const QString &initialExpr, MemoryManager *memMgr,
+                          GameDataReader *gameData, QWidget *parent)
+{
+    if (word.isEmpty())
+        return QString();
+    if (!wordIndex || !memMgr || !gameData
+        || !memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)
+        || !gameData->isAttached())
+        return initialExpr; // 当前环境无法验证时沿用对话框给出的表达式
+
+    const DfWord *dw = wordIndex->findWord(word);
+
+    // 依次尝试：定义处最内层命名空间、引用处词表栈及其最内层、cyoa、根词表
+    QList<QStringList> scopes;
+    auto addScope = [&scopes](const QStringList &raw) {
+        const QStringList norm = normalizeScope(raw);
+        if (!scopes.contains(norm))
+            scopes.append(norm);
+    };
+    addScope(wordIndex->scopeForWord(word));
+    if (dw)
+        addScope(dw->scope);
+    auto addHandlerScopes = [&](int s) {
+        for (const DfHandlerCandidate &c : wordIndex->handlerCandidates(s)) {
+            if (c.name != word)
+                continue;
+            addScope(innermostRefScope(c.scope)); // 只试最内层命名空间，避免无效嵌套
+        }
+    };
+    if (slot >= 0 && slot <= 3)
+        addHandlerScopes(slot); // 先优先当前槽位的引用作用域
+    for (int s = 0; s < 4; ++s) {
+        if (s != slot)
+            addHandlerScopes(s);
+    }
+    addScope(QStringList() << QStringLiteral("cyoa"));
+    addScope(QStringList()); // 根词表最后兜底
+
+    // 借宿主实体的 amount 字段做 exists? 验证（单次脚本执行内清栈，结束后还原）
+    auto probeWithHost = [&](const ThingData &host, QStringList *foundScope) -> bool {
+        if (host.id == 0 || host.addr == 0)
+            return false;
+        const qint32 savedAmount = host.amount;
+        const QString target = QStringLiteral("%1 #thing").arg(host.id);
+        bool found = false;
+        for (const QStringList &scope : scopes) {
+            if (!isHostAlive(gameData, host))
+                break;
+            QString cmd = QStringLiteral("0 %1 .amount! ").arg(target);
+            cmd += scopePrefix(scope);
+            cmd += QStringLiteral("\"%1\" exists? ").arg(word);
+            cmd += scopeSuffix(scope);
+            cmd += QStringLiteral(" %1 .amount!").arg(target);
+            const bool ran = memMgr->ScriptEvaluateStringSafe(cmd);
+            qint32 value = 0;
+            if (ran) {
+                const ThingData cur = gameData->readThing(host.addr);
+                if (cur.id == host.id)
+                    value = cur.amount;
+            }
+            if (value == 1) {
+                *foundScope = scope;
+                found = true;
+                break;
+            }
+        }
+        if (isHostAlive(gameData, host)) {
+            gameData->modifyThing(host.addr,
+                                  [savedAmount](ThingData &th) { th.amount = savedAmount; });
+        }
+        return found;
+    };
+
+    ThingData host = pickScratchHost(gameData, 0, 0);
+    if (host.id == 0 || host.addr == 0)
+        return initialExpr; // 找不到宿主实体，无法验证时沿用原表达式
+
+    QStringList foundScope;
+    if (probeWithHost(host, &foundScope))
+        return scopedWordExpr(foundScope, word);
+
+    // 当前词表没有该词：若来自 deathforth/*.df，询问是否临时加载该文件
+    if (!dw || dw->file.isEmpty()) {
+        QMessageBox::warning(
+            parent, QObject::tr("脚本当前不可用"),
+            QObject::tr("脚本词“%1”当前不在游戏词表中，且找不到它对应的 .df 来源文件。")
+                .arg(word));
+        return QString();
+    }
+    QString rel = dw->file;
+    rel.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    const QString prefix = QStringLiteral("deathforth/");
+    if (!rel.startsWith(prefix, Qt::CaseInsensitive)) {
+        QMessageBox::warning(
+            parent, QObject::tr("脚本当前不可用"),
+            QObject::tr("脚本词“%1”当前不在游戏词表中（来源：%2）。\n"
+                        "它可能属于尚未加载的区域/事件脚本，或位于无法临时加载的 mod 文件。")
+                .arg(word, rel));
+        return QString();
+    }
+
+    const QMessageBox::StandardButton answer = QMessageBox::warning(
+        parent, QObject::tr("临时加载脚本文件"),
+        QObject::tr("脚本词“%1”当前不在游戏词表中。\n来源：%2\n\n"
+                    "是否用游戏的 $load 临时加载该文件，使脚本可用？\n\n"
+                    "注意：\n"
+                    "· 会执行该 .df 的顶层代码（可能向房间/区域表注册内容）；\n"
+                    "· 不会使用 $load-region，因此不会清空当前区域已加载的脚本词；\n"
+                    "· 加载出的脚本词仍是瞬态定义，切换区域后可能被释放，\n"
+                    "  已绑定的脚本会失效甚至引起游戏异常，需要重新设置或重启游戏。\n\n"
+                    "建议只在当前区域或测试时临时使用。")
+            .arg(word, rel),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes)
+        return QString();
+
+    const QString loadPath = rel.mid(prefix.size());
+    const QString loadCmd = QStringLiteral("\"%1\" $load").arg(loadPath);
+    memMgr->ScriptEvaluateStringSafe(loadCmd);
+
+    host = pickScratchHost(gameData, 0, 0);
+    if (host.id != 0 && host.addr != 0 && probeWithHost(host, &foundScope))
+        return scopedWordExpr(foundScope, word);
+
+    QMessageBox::warning(
+        parent, QObject::tr("临时加载失败"),
+        QObject::tr("已执行：\n%1\n\n但仍未在游戏词表中找到脚本词“%2”。\n"
+                    "该文件可能依赖其他条件/文件，或文件内定义已变化，请查看游戏控制台输出。")
+            .arg(loadCmd, word));
+    return QString();
 }

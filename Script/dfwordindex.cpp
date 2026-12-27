@@ -160,6 +160,14 @@ bool isVocabName(const QString &name)
     return true;
 }
 
+// 定义作用域只需要最内层命名空间；栈顶为空占位（root{）时表示根词表
+QStringList innermostScope(const QStringList &scope)
+{
+    if (scope.isEmpty() || scope.last().isEmpty())
+        return QStringList();
+    return QStringList() << scope.last();
+}
+
 struct ScopedRef {
     QString name;
     QStringList scope;
@@ -207,6 +215,15 @@ QList<ScopedRef> scanScopedTicks(const QString &codeLine, QStringList &vocStack)
                 ++i;
                 const QString &ns = tokens.at(i);
                 if (!ns.isEmpty())
+                    vocStack.append(ns);
+            }
+            continue;
+        }
+        if (tok == QLatin1String("namespace")) {
+            if (i + 1 < tokens.size()) {
+                ++i;
+                const QString &ns = tokens.at(i);
+                if (isVocabName(ns))
                     vocStack.append(ns);
             }
             continue;
@@ -380,6 +397,8 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
             continue;
         }
 
+        // 行首的词表栈即本行定义词所在的最内层命名空间
+        const QStringList definitionScope = innermostScope(vocStack);
         // 先按顺序更新词表栈并提取本行的 "' 词" 引用（带引用处的词表栈）
         const QList<ScopedRef> scopedRefs = scanScopedTicks(codeLine, vocStack);
 
@@ -431,6 +450,7 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                 word.line = i + 1;
                 word.signature = signatureOf(trimmed);
                 word.doc = cleanDoc(pendingDoc);
+                word.scope = definitionScope;
                 addWord(word);
             }
             pendingDoc.clear();
@@ -457,6 +477,7 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                 word.line = i + 1;
                 word.signature = signatureOf(trimmed);
                 word.doc = cleanDoc(pendingDoc);
+                word.scope = definitionScope;
                 addWord(word);
             }
             pendingDoc.clear();
@@ -482,6 +503,7 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                     word.line = i + 1;
                     word.doc = cleanDoc(pendingDoc);
                     word.isConstant = true;
+                    word.scope = definitionScope;
                     addWord(word);
                 }
             }
@@ -569,6 +591,9 @@ QList<DfHandlerCandidate> DfWordIndex::handlerCandidates(int slot) const
 
 QStringList DfWordIndex::scopeForWord(const QString &name) const
 {
+    // 优先用定义处最内层命名空间（比引用处的完整嵌套更稳定）
+    if (const DfWord *w = findWord(name))
+        return w->scope;
     for (int slot = 0; slot < 4; ++slot) {
         const auto it = m_handlerMaps[slot].constFind(name);
         if (it != m_handlerMaps[slot].constEnd())

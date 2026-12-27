@@ -18,6 +18,7 @@ struct DfWord {
     QString signature; // 定义行里的签名，如 ( pitch -- ) 或 args( id )
     QString doc;       // 定义前紧邻的注释（单行）
     bool isConstant = false; // constant / enum 名，不是可直接调用的词
+    QStringList scope; // 定义时所在的最内层命名空间（根词表为空）
 };
 
 // 从 .df 用法里提取的脚本模板候选（词名 + 首次引用的文件/行号 + 引用处词表栈）

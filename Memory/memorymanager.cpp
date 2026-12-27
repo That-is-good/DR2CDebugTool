@@ -805,8 +805,19 @@ void MemoryManager::detachProcess()
     const bool wasAttached = m_attached;
 #ifdef Q_OS_WIN
     if (m_pipe) {
+        // 通知 Agent 停止服务并卸载 DLL；旧版本或管道已断开时忽略失败，继续关闭句柄
+        const bool shutdownSent = sendRequest(
+            static_cast<quint16>(dr2c::Command::Shutdown), QByteArray(), nullptr, nullptr);
         CloseHandle(static_cast<HANDLE>(m_pipe));
         m_pipe = nullptr;
+        // 等 Agent 完成卸载，避免工具退出后 DLL 仍滞留或立刻重连时误判 DLL 还在
+        if (shutdownSent && m_processId != 0) {
+            for (int waited = 0; waited < 500; waited += 20) {
+                if (!isModuleLoaded(static_cast<DWORD>(m_processId), L"DR2CAgent.dll"))
+                    break;
+                Sleep(20);
+            }
+        }
     }
     if (m_handle) {
         CloseHandle(static_cast<HANDLE>(m_handle));

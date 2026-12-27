@@ -91,6 +91,9 @@ struct CharacterData {
     // 武器数量 武器ID 武器锁
     qint32 weaponslots[3][3] = {0};
 
+    // 0x2DC 主事件脚本 xt（人类）
+    quint32 main_events = 0;
+
     quint64 addr = 0;
 };
 

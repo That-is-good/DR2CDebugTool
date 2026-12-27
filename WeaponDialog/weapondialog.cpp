@@ -87,7 +87,7 @@ WeaponDialog::WeaponDialog(const QStringList &weaponNames,
     m_hitsPerShotSpin = new QSpinBox(this);
     m_hitsPerShotSpin->setRange(1, 3);
     m_hitsPerShotSpin->setValue(m_hitsPerShot);
-    m_hitsPerShotSpin->setToolTip(tr("同一目标在一次击发中被命中的次数。弹丸穿透时会新建一颗弹丸，"
+    m_hitsPerShotSpin->setToolTip(tr("同一目标在一次击发中被命中的次数。脚本层穿透会新建一颗弹丸，"
                                      "新弹丸的 lasthit_id 是全新的，所以能再次命中同一个僵尸；"
                                      "原弹丸的 lasthit_id 未清零，不会对同一目标重复扣血。"
                                      "穿透继续命中其他目标属于额外收益，单体 DPS 不统计。"));
@@ -238,8 +238,10 @@ void WeaponDialog::showWeapon(int index)
     const int pelletsPerShell = qMax<int>(weapon.projectiles, 1);
     const int capacity = weapon.revolver > 0 ? weapon.revolver : weapon.ammoMax;
     const int hitsPerShot = m_hitsPerShot;
-    // 穿透链：穿透时新建弹丸，威力 ×0.82、power_max 重置回 5.0，
-    // 所以同一目标的第 2、3 次命中威力依次衰减。
+    // 穿透分两层：
+    //   引擎层——弹丸击杀目标后按 shoot_thru 判定是否继续飞行，威力不衰减，可连续穿多只；
+    //   脚本层——弹丸 FREE 且预算未用尽时新建弹丸，power/击退/shoot_thru ×0.82、
+    //           power_max 回落 5.0，所以打同一目标的第 2、3 次命中威力依次衰减。
     double chainDamage = 0.0;
     double chainPower = weapon.shotPower;
     QStringList chainParts;
@@ -265,7 +267,8 @@ void WeaponDialog::showWeapon(int index)
         addRow(tr("脚本开火"), tr("是（伤害可能被脚本覆盖，DPS 仅供参考）"));
     addRow(tr("射击威力"), num(weapon.shotPower, 3));
     addRow(tr("单次命中伤害期望"), tr("%1（power_max 5.0 截断）").arg(num(damagePerHit, 2)));
-    addRow(tr("伤害上限 power_max"), tr("5.0（普通弹丸初始化固定，穿透后重置为 5.0）"));
+    addRow(tr("伤害上限 power_max"), tr("5.0（弹丸创建时固定写入，脚本穿透新建弹丸时回落为 5.0；"
+                                         "脚本开火的武器可能另行改写）"));
     addRow(tr("弹丸半径（+0x114）"), num(weapon.bulletRad, 3));
     addRow(tr("爆炸系数 boom_factor"), num(weapon.boomFactor, 3));
     addRow(tr("射击击退"), num(weapon.shotKnockback, 3));
@@ -283,7 +286,7 @@ void WeaponDialog::showWeapon(int index)
     addRow(tr("每次攻击换弹均摊"), tr("%1 秒").arg(num(reloadPerAttack, 3)));
     addRow(tr("每次击发命中次数"), QString::number(hitsPerShot));
     addRow(tr("穿透链单目标伤害"), hitsPerShot > 1
-                                       ? tr("%1（%2）")
+                                       ? tr("%1（%2，脚本层 ×0.82 衰减）")
                                              .arg(num(chainDamage, 2), chainParts.join(QStringLiteral(" + ")))
                                        : num(chainDamage, 2));
     addRow(tr("每次攻击理论伤害"), tr("%1（%2 弹丸 × %3 次命中）")
@@ -311,8 +314,14 @@ void WeaponDialog::showWeapon(int index)
     addRow(tr("实测对比"), tr("伤害数字会被目标剩余血量截断；单发威力超过 5 后实际每击最多 5 点"));
     addRow(tr("近战间隔"), tr("冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）；疲劳会拉低实际输出"));
     addRow(tr("枪械射速"), tr("由 reload 决定，cooldown 只用于近战"));
-    addRow(tr("穿透"), tr("穿透时新建一颗弹丸，power/击退/shoot_thru × 0.82、power_max 重置为 5.0，"
-                          "lasthit_id 全新，因此同一目标会被再打一次，这就是“每次击发命中次数”"));
+    addRow(tr("击杀穿透（引擎层）"), tr("弹丸每帧取最近的存活目标结算：目标 hp > 0 时弹丸销毁，hp ≤ 0 时按 "
+                                        "(1 + random(0..8)/常数 × 射手 def) × shoot_thru > random(0..1) 判定是否继续飞行；"
+                                        "继续飞行时威力不衰减，shoot_thru = 1.0 实测可连穿 3 只 1 血僵尸"));
+    addRow(tr("脚本穿透（continue_pen）"), tr("弹丸 FREE 且预算未用尽时，在旧弹丸位置新建一颗：power/击退/shoot_thru × 0.82、"
+                                             "power_max 回落 5.0、lasthit_id 全新，所以同一目标会被再打一次；"
+                                             "这就是“每次击发命中次数”。原版武器脚本（weapondef.df 的 continue_pen）与本 mod 枪械都用这套"));
+    addRow(tr("脚本改写 power_max"), tr("本 mod 步枪开火时会把首发的 power_max 覆盖为 10（实测单次命中打出 7 点），"
+                                       "穿透新建的弹丸仍回到 5.0；对话框按引擎默认 5.0 折算，这类武器实测会高于显示值"));
     addRow(tr("弹丸半径"), tr("+0x114 写入弹丸 hitcheck.rad（+0x11C），决定碰撞半径，"
                               "配合 shoot_thru 决定能否继续穿透到下一个目标；它不是 DF 注册字段"));
     addRow(tr("远程DPS"), tr("理论上限：全弹丸命中、无距离衰减；射击间隔取 reload，换弹按弹容量均摊；"

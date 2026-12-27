@@ -425,6 +425,7 @@ CharacterData GameDataReader::readCharacter(qint32 index) const
     m_memMgr->readMemory(addr + 0x288, data.resource, sizeof(qint32) * 8);
     m_memMgr->read<quint8>(addr + 0x2AC, data.slotCount);
     m_memMgr->readMemory(addr + 0x2B0, data.weaponslots, sizeof(qint32) * 9);
+    m_memMgr->read<quint32>(addr + 0x2DC, data.main_events);
 
     data.addr = addr;
 
@@ -470,6 +471,7 @@ QList<CharacterData> GameDataReader::readAllCharacters() const
         memcpy(data.resource, p + 0x288, sizeof(qint32) * 8);
         data.slotCount = p[0x2AC];
         memcpy(data.weaponslots, p + 0x2B0, sizeof(qint32) * 9);
+        memcpy(&data.main_events, p + 0x2DC, sizeof(quint32));
 
         data.addr = poolBase + static_cast<quint64>(i + 1) * CHARACTER_SIZE;
 
@@ -504,6 +506,7 @@ bool GameDataReader::writeCharacter(quint64 addr, const CharacterData &data)
     ok &= m_memMgr->writeMemory(addr + 0x288, data.resource, sizeof(qint32) * 8);
     ok &= m_memMgr->write<quint8>(addr + 0x2AC, data.slotCount);
     ok &= m_memMgr->writeMemory(addr + 0x2B0, data.weaponslots, sizeof(qint32) * 9);
+    ok &= m_memMgr->write<quint32>(addr + 0x2DC, data.main_events);
 
     return ok;
 }

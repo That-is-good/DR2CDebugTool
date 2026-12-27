@@ -48,7 +48,7 @@ class GameOverlay;
 #include "Spawn/spawndialog.h"
 #include "Delegates/spinboxdelegate.h"
 #include "WeaponDialog/weapondialog.h"
-#include "Console/dfwordindex.h"
+#include "Script/dfwordindex.h"
 
 namespace Ui { class MainWindow; }
 
@@ -80,6 +80,7 @@ private slots:
     void onCharacterStatChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onCharacterResourceChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
     void onCharacterWeaponChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight);
+    void onCharacterSetMainEvents();
     void onSlotCountChanged(int count);
     void onExportData();
 

@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "Interaction/gameoverlay.h"
+#include "Script/scripttemplatepicker.h"
 #include <algorithm>
 #include <random>
 #include <cmath>
@@ -10,6 +11,9 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QVBoxLayout>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QTextStream>
 #include <QDateTime>
@@ -311,6 +315,9 @@ void MainWindow::setupConnections()
         connect(cb, &QCheckBox::toggled, this, [this]() {
             if (!m_updatingUI) onCharacterCheckBoxToggled();
         });
+
+    connect(ui->charaMainEventsBtn, &QPushButton::clicked,
+            this, &MainWindow::onCharacterSetMainEvents);
 
     connect(static_cast<QStandardItemModel*>(ui->charaStattableView->model()),
             &QStandardItemModel::dataChanged, this, &MainWindow::onCharacterStatChanged);
@@ -789,6 +796,83 @@ void MainWindow::onSlotCountChanged(int count)
     });
 }
 
+// 修改当前人类角色的 main_events：从 .df 脚本模板挑选词，用游戏解释器绑定到角色
+void MainWindow::onCharacterSetMainEvents()
+{
+    if (!isAttached()) return;
+    const int i = selectedCharacterIndex();
+    if (i < 0 || i >= m_charCache.size()) return;
+
+    if (!m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
+        QMessageBox::warning(this, tr("无法设置脚本"),
+                             tr("当前游戏构建未识别脚本执行函数，无法按脚本模板设置。"));
+        return;
+    }
+
+    consoleEnsureWords(); // 脚本模板来源：延迟加载 .df 词索引
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const ScriptTemplateProbeResult probe = probeScriptTemplates(
+        &m_dfWords, 3, m_memMgr, m_gameData);
+    QApplication::restoreOverrideCursor();
+
+    ScriptTemplateDialog picker(&m_dfWords, 3, scriptTemplateSlotName(3),
+                                probe.available, probe.probed, this);
+    if (picker.exec() != QDialog::Accepted)
+        return;
+    const QString word = picker.selectedWord().trimmed();
+    QString expr = picker.selectedExpr().trimmed();
+    if (word.isEmpty())
+        return;
+    if (expr.isEmpty())
+        expr = QStringLiteral("' %1").arg(word);
+
+    // 重新读取一次，避免对话框期间角色被替换或缓存过期
+    const CharacterData before = m_gameData->readCharacter(i);
+    const quint16 thingId = static_cast<quint16>(before.id[1] & 0xFFFF);
+    if (before.addr == 0 || thingId == 0) {
+        QMessageBox::warning(this, tr("无法设置脚本"),
+                             tr("当前角色没有绑定实体（角色ID或实体ID为空），"
+                                "无法通过 #thing .character@ 定位角色。"));
+        return;
+    }
+
+    const quint32 oldPtr = before.main_events;
+    const QString cmd = QStringLiteral("%1 %2 #thing .character@ .main_events!")
+                            .arg(expr)
+                            .arg(thingId);
+    if (!m_memMgr->ScriptEvaluateStringSafe(cmd)) {
+        QMessageBox::warning(this, tr("设置脚本失败"),
+                             tr("脚本命令发送失败：\n%1").arg(cmd));
+        return;
+    }
+
+    // 脚本由 Agent 派发到游戏主线程执行，轮询等指针变化，避免读得太早误报未生效
+    quint32 newPtr = oldPtr;
+    QElapsedTimer timer;
+    timer.start();
+    for (;;) {
+        newPtr = m_gameData->readCharacter(i).main_events;
+        if (newPtr != oldPtr)
+            break;
+        if (timer.elapsed() >= 800)
+            break;
+        QThread::msleep(15);
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    }
+    if (newPtr == oldPtr) {
+        QMessageBox::warning(this, tr("脚本未生效"),
+                             tr("已选择脚本模板 %1，但 main_events 指针没有变化"
+                                "（可能该词不在当前场景/词表，或与原值相同）。\n"
+                                "请查看游戏控制台中的脚本报错。\n命令：%2")
+                                 .arg(word, cmd));
+        return;
+    }
+
+    m_charCache[i].main_events = newPtr;
+    refreshCharacterData(i);
+}
+
 void MainWindow::refreshCharacterData(int ci)
 {
     if (!isAttached() || ci < 0 || ci >= m_charCache.size()) return;
@@ -807,6 +891,9 @@ void MainWindow::refreshCharacterData(int ci)
     ui->charaPetcheckBox->setChecked(ch.femalePet[1] != 0);
     ui->charaStatus1spinBox->setValue(ch.mod_flags[0]);
     ui->charaStatus2spinBox->setValue(ch.mod_flags[1]);
+    ui->charaMainEventslineEdit->setText(
+        ch.main_events ? QStringLiteral("0x%1").arg(ch.main_events, 8, 16, QChar('0'))
+                       : tr("无"));
 
     QStandardItemModel *statM = static_cast<QStandardItemModel*>(ui->charaStattableView->model());
     for (int i = 0; i < 13; ++i) {
@@ -1050,7 +1137,8 @@ void MainWindow::openSpawnDialog(const QPointF &scenePos)
 {
     if (!isAttached()) return;
 
-    SpawnDialog dlg(m_memMgr, m_gameData, m_spriteAtlas,
+    consoleEnsureWords(); // 脚本模板来源：延迟加载 .df 词索引
+    SpawnDialog dlg(m_memMgr, m_gameData, m_spriteAtlas, &m_dfWords,
                     SpawnDialog::Mode::Create, nullptr, this);
     const bool timerWasActive = m_refreshTimer->isActive();
     m_refreshTimer->stop();
@@ -1158,6 +1246,26 @@ void MainWindow::spawnFromRequest(const SpawnRequest &request, const QPointF &sc
         }
     });
 
+    // 新建时通过“选择脚本…”录入的脚本词：实体已存在，交给游戏解释器现场绑定
+    const quint32 createdThingId = m_gameData->readThing(ptr).id;
+    bool scriptBindSent = false;
+    for (int i = 0; i < 3 && createdThingId != 0; ++i) {
+        if (request.scriptExpr[i].isEmpty())
+            continue;
+        if (!m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
+            statusBar()->showMessage(tr("此游戏构建未能识别脚本执行函数，脚本未绑定"), 5000);
+            break;
+        }
+        const QString setter = QString::fromLatin1(
+            i == 0 ? ".cyoa!" : (i == 1 ? ".events!" : ".action!"));
+        const QString cmd = QStringLiteral("%1 %2 #thing %3")
+                                .arg(request.scriptExpr[i])
+                                .arg(createdThingId)
+                                .arg(setter);
+        if (m_memMgr->ScriptEvaluateStringSafe(cmd))
+            scriptBindSent = true;
+    }
+
     bool templateApplied = false;
     if (newCharSlot && request.templateThingAddr) {
         // 立即覆盖一次；游戏有时会在生成后的下一帧初始化角色，延迟再覆盖一次
@@ -1176,7 +1284,8 @@ void MainWindow::spawnFromRequest(const SpawnRequest &request, const QPointF &sc
     }
 
     statusBar()->showMessage(templateApplied ? tr("已生成实体（已应用模板角色）")
-                                             : tr("已生成实体"));
+                                             : (scriptBindSent ? tr("已生成实体（已发送脚本绑定）")
+                                                               : tr("已生成实体")));
 }
 
 // 从模板人类复制角色数据到新实体的角色槽。
@@ -1759,7 +1868,8 @@ void MainWindow::onEditEntityOther(const QList<quint64> &addrs)
     const ThingData cur = m_gameData->readThing(addrs.first());
 
     // 与“新建实体”共用同一个对话框：修改模式锁定类型并预填当前值
-    SpawnDialog dlg(m_memMgr, m_gameData, m_spriteAtlas,
+    consoleEnsureWords(); // 脚本模板来源：延迟加载 .df 词索引
+    SpawnDialog dlg(m_memMgr, m_gameData, m_spriteAtlas, &m_dfWords,
                     SpawnDialog::Mode::Edit, &cur, this);
     const bool timerWasActive = m_refreshTimer->isActive();
     m_refreshTimer->stop();

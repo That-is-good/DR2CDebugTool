@@ -266,6 +266,45 @@
              </property>
             </widget>
            </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="charaMainEventsLabel">
+             <property name="text">
+              <string>主事件脚本（人类）</string>
+             </property>
+             <property name="toolTip">
+              <string>角色结构里的 main_events 字段（人类角色使用）</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1" colspan="8">
+            <widget class="QLineEdit" name="charaMainEventslineEdit">
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+             <property name="toolTip">
+              <string>当前 main_events 脚本字指针（只读），修改请点右侧“选择脚本…”</string>
+             </property>
+             <property name="readOnly">
+              <bool>true</bool>
+             </property>
+             <property name="placeholderText">
+              <string>无</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="9">
+            <widget class="QPushButton" name="charaMainEventsBtn">
+             <property name="text">
+              <string>选择脚本…</string>
+             </property>
+             <property name="toolTip">
+              <string>从读取到的 .df 脚本模板中选择 main_events 词，并由游戏解释器绑定到当前人类角色</string>
+             </property>
+            </widget>
+           </item>
           </layout>
          </widget>
         </item>

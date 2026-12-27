@@ -27,9 +27,26 @@ bool EnsureLayoutResolved();
 
 bool g_stop = false;
 HANDLE g_mutex = nullptr;
+PVOID g_veh = nullptr;
 
 bool g_focusFilterInstalled = false;
 std::atomic<std::uint32_t> g_keepFocus{0}; // 由 SetFocusKeep 命令控制
+
+// 脚本解释器只能在游戏主线程、且在帧间消息泵安全点执行，否则会和主线程同时操作
+// DeathForth 的全局栈/解释器状态，导致栈污染甚至游戏崩溃。
+constexpr UINT kAgentScriptMessage = WM_APP + 0x2A71;
+
+CRITICAL_SECTION g_scriptLock;
+bool g_scriptLockInit = false;
+HANDLE g_scriptDoneEvent = nullptr;
+enum class ScriptDispatchState { Idle, Pending, Running, Done };
+ScriptDispatchState g_scriptState = ScriptDispatchState::Idle;
+std::string g_scriptText;
+bool g_scriptOk = false;
+
+HHOOK g_getMsgHook = nullptr;
+HWND g_gameHwnd = nullptr;
+DWORD g_gameThreadId = 0;
 
 // SDL 事件开头布局：type(4) timestamp(4) windowID(4) window.event(1)。
 // SDL_WINDOWEVENT = 0x200，SDL_WINDOWEVENT_FOCUS_LOST = 13。
@@ -69,6 +86,26 @@ void EnsureFocusFilter()
     std::memcpy(&addWatch, &raw, sizeof(raw));
     addWatch(FocusEventWatch, nullptr);
     g_focusFilterInstalled = true;
+}
+
+// 卸载 Agent 前移除 SDL 事件监听，避免 DLL 释放后游戏仍回调 FocusEventWatch
+void RemoveFocusFilter()
+{
+    if (!g_focusFilterInstalled)
+        return;
+    g_focusFilterInstalled = false;
+    HMODULE sdl = GetModuleHandleA("SDL2.dll");
+    if (!sdl)
+        return;
+    using DelEventWatchFn =
+        void (__cdecl *)(int (__cdecl *)(void *, void *), void *);
+    FARPROC raw = GetProcAddress(sdl, "SDL_DelEventWatch");
+    if (!raw)
+        return;
+    DelEventWatchFn delWatch = nullptr;
+    static_assert(sizeof(delWatch) == sizeof(raw), "函数指针宽度不一致");
+    std::memcpy(&delWatch, &raw, sizeof(raw));
+    delWatch(FocusEventWatch, nullptr);
 }
 
 LayoutInfo g_layout{};
@@ -117,6 +154,194 @@ using FnPtrVoid  = void *(__cdecl *)();
 using FnIntPtr   = int(__cdecl *)(void *, unsigned int);
 using FnUInt     = void(__cdecl *)(unsigned int);
 
+// 在游戏主线程直接执行脚本（调用方需保证当前就在主线程，或无法用消息队列时的回退）
+bool ExecuteScriptDirect(const std::string &text)
+{
+    if (!EnsureLayoutResolved())
+        return false;
+    const std::uint32_t rva = g_layout.functionRvas[
+        static_cast<std::uint32_t>(FunctionId::ScriptEvaluateStringSafe)];
+    if (rva == 0)
+        return false;
+    const Address target = static_cast<Address>(g_moduleBase) + rva;
+    FnScript fn = reinterpret_cast<FnScript>(target);
+    return RunGuarded([&] { fn(text.c_str()); });
+}
+
+// 由 WH_GETMESSAGE 钩子在游戏主线程（SDL 消息泵）里调用，此时主线程不在脚本解释器中
+void DrainScriptTasks()
+{
+    if (!g_scriptLockInit)
+        return;
+    std::string text;
+    bool haveTask = false;
+    EnterCriticalSection(&g_scriptLock);
+    if (g_scriptState == ScriptDispatchState::Pending) {
+        g_scriptState = ScriptDispatchState::Running;
+        text = g_scriptText;
+        haveTask = true;
+    }
+    LeaveCriticalSection(&g_scriptLock);
+    if (!haveTask)
+        return;
+
+    const bool ok = ExecuteScriptDirect(text);
+
+    EnterCriticalSection(&g_scriptLock);
+    g_scriptOk = ok;
+    g_scriptState = ScriptDispatchState::Done;
+    if (g_scriptDoneEvent)
+        SetEvent(g_scriptDoneEvent);
+    LeaveCriticalSection(&g_scriptLock);
+}
+
+LRESULT CALLBACK ScriptMessageHook(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code == HC_ACTION && lParam) {
+        const MSG *msg = reinterpret_cast<const MSG *>(lParam);
+        if (msg->message == kAgentScriptMessage)
+            DrainScriptTasks();
+    }
+    return CallNextHookEx(g_getMsgHook, code, wParam, lParam);
+}
+
+struct WindowFinder {
+    DWORD pid = 0;
+    HWND hwnd = nullptr;
+    HWND fallback = nullptr;
+};
+
+BOOL CALLBACK EnumVisibleWindowProc(HWND hwnd, LPARAM lParam)
+{
+    WindowFinder *finder = reinterpret_cast<WindowFinder *>(lParam);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != finder->pid || !IsWindowVisible(hwnd))
+        return TRUE;
+    wchar_t className[32] = {};
+    GetClassNameW(hwnd, className, 32);
+    if (std::wcscmp(className, L"SDL_app") == 0) {
+        finder->hwnd = hwnd;
+        return FALSE; // 优先 SDL 主窗口
+    }
+    if (!finder->fallback)
+        finder->fallback = hwnd;
+    return TRUE;
+}
+
+BOOL CALLBACK EnumAnyWindowProc(HWND hwnd, LPARAM lParam)
+{
+    WindowFinder *finder = reinterpret_cast<WindowFinder *>(lParam);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != finder->pid)
+        return TRUE;
+    finder->hwnd = hwnd;
+    return FALSE;
+}
+
+bool EnsureMainThreadDispatcher()
+{
+    if (g_getMsgHook && g_gameHwnd && IsWindow(g_gameHwnd))
+        return true;
+    if (g_getMsgHook) {
+        UnhookWindowsHookEx(g_getMsgHook);
+        g_getMsgHook = nullptr;
+    }
+    g_gameHwnd = nullptr;
+    g_gameThreadId = 0;
+
+    WindowFinder finder;
+    finder.pid = GetCurrentProcessId();
+    EnumWindows(EnumVisibleWindowProc, reinterpret_cast<LPARAM>(&finder));
+    if (!finder.hwnd)
+        finder.hwnd = finder.fallback;
+    if (!finder.hwnd)
+        EnumWindows(EnumAnyWindowProc, reinterpret_cast<LPARAM>(&finder));
+    if (!finder.hwnd)
+        return false;
+    const DWORD tid = GetWindowThreadProcessId(finder.hwnd, nullptr);
+    if (tid == 0)
+        return false;
+    HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, ScriptMessageHook, nullptr, tid);
+    if (!hook)
+        return false;
+    g_gameHwnd = finder.hwnd;
+    g_gameThreadId = tid;
+    g_getMsgHook = hook;
+    return true;
+}
+
+void RemoveMainThreadDispatcher()
+{
+    if (g_getMsgHook) {
+        UnhookWindowsHookEx(g_getMsgHook);
+        g_getMsgHook = nullptr;
+    }
+    g_gameHwnd = nullptr;
+    g_gameThreadId = 0;
+}
+
+// 把脚本执行切到游戏主线程并同步等待结果，避免与主线程的脚本解释器并发操作
+bool InvokeScript(const std::string &text)
+{
+    if (g_gameThreadId != 0 && GetCurrentThreadId() == g_gameThreadId)
+        return ExecuteScriptDirect(text);
+    if (!g_scriptLockInit || !g_scriptDoneEvent)
+        return false;
+    // 派发失败时宁可让本次命令失败，也不能退回服务线程直接调用游戏解释器，否则会并发写栈导致崩溃
+    if (!EnsureMainThreadDispatcher())
+        return false;
+
+    EnterCriticalSection(&g_scriptLock);
+    if (g_scriptState == ScriptDispatchState::Done)
+        g_scriptState = ScriptDispatchState::Idle;
+    if (g_scriptState != ScriptDispatchState::Idle) {
+        LeaveCriticalSection(&g_scriptLock);
+        return false;
+    }
+    g_scriptText = text;
+    g_scriptState = ScriptDispatchState::Pending;
+    g_scriptOk = false;
+    ResetEvent(g_scriptDoneEvent);
+    LeaveCriticalSection(&g_scriptLock);
+
+    const HWND hwnd = g_gameHwnd;
+    if (!hwnd || !PostMessageW(hwnd, kAgentScriptMessage, 0, 0)) {
+        EnterCriticalSection(&g_scriptLock);
+        if (g_scriptState == ScriptDispatchState::Pending)
+            g_scriptState = ScriptDispatchState::Idle;
+        LeaveCriticalSection(&g_scriptLock);
+        RemoveMainThreadDispatcher();
+        return false;
+    }
+
+    constexpr DWORD kScriptDispatchTimeoutMs = 2000;
+    DWORD wait = WaitForSingleObject(g_scriptDoneEvent, kScriptDispatchTimeoutMs);
+    if (wait != WAIT_OBJECT_0) {
+        bool cancelled = false;
+        EnterCriticalSection(&g_scriptLock);
+        if (g_scriptState == ScriptDispatchState::Pending) {
+            g_scriptState = ScriptDispatchState::Idle; // 主线程尚未取走，取消任务
+            cancelled = true;
+        }
+        LeaveCriticalSection(&g_scriptLock);
+        if (cancelled)
+            return false;
+        // 主线程已经开始执行，继续等它结束，避免返回后字符串或状态失效
+        wait = WaitForSingleObject(g_scriptDoneEvent, kScriptDispatchTimeoutMs);
+        if (wait != WAIT_OBJECT_0)
+            return false;
+    }
+
+    EnterCriticalSection(&g_scriptLock);
+    const bool ok = g_scriptOk;
+    if (g_scriptState == ScriptDispatchState::Done)
+        g_scriptState = ScriptDispatchState::Idle;
+    LeaveCriticalSection(&g_scriptLock);
+    return ok;
+}
+
 bool InvokeFunction(std::uint32_t functionId, const std::uint64_t *args,
                     std::uint32_t argCount, const std::string &scriptText,
                     std::uint64_t *returnValue)
@@ -137,11 +362,8 @@ bool InvokeFunction(std::uint32_t functionId, const std::uint64_t *args,
     };
 
     switch (static_cast<FunctionId>(functionId)) {
-    case FunctionId::ScriptEvaluateStringSafe: {
-        FnScript fn = reinterpret_cast<FnScript>(target);
-        const char *text = scriptText.c_str();
-        return RunGuarded([&] { fn(text); });
-    }
+    case FunctionId::ScriptEvaluateStringSafe:
+        return InvokeScript(scriptText);
     case FunctionId::FreeThing: {
         FnVoidPtr fn = reinterpret_cast<FnVoidPtr>(target);
         void *pointer = reinterpret_cast<void *>(static_cast<Address>(arg(0)));
@@ -701,6 +923,37 @@ DWORD WINAPI ServerThread(LPVOID)
         FlushFileBuffers(pipe);
         DisconnectNamedPipe(pipe);
         CloseHandle(pipe);
+
+        // 客户端正常 Shutdown 或工具进程异常结束（管道断开）都结束服务并卸载，避免 DLL 滞留
+        break;
+    }
+
+    // 清理注入期间注册的回调和互斥量，再卸载 DLL 并退出服务线程
+    RemoveMainThreadDispatcher();
+    if (g_scriptDoneEvent) {
+        CloseHandle(g_scriptDoneEvent);
+        g_scriptDoneEvent = nullptr;
+    }
+    if (g_scriptLockInit) {
+        DeleteCriticalSection(&g_scriptLock);
+        g_scriptLockInit = false;
+    }
+    RemoveFocusFilter();
+    if (g_veh) {
+        RemoveVectoredExceptionHandler(g_veh);
+        g_veh = nullptr;
+    }
+    if (g_mutex) {
+        CloseHandle(g_mutex);
+        g_mutex = nullptr;
+    }
+
+    HMODULE module = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&ServerThread), &module)
+        && module) {
+        FreeLibraryAndExitThread(module, 0);
     }
     return 0;
 }
@@ -720,7 +973,14 @@ void StartServer()
         return;
     }
 
-    AddVectoredExceptionHandler(1, GuardHandler);
+    if (!g_scriptLockInit) {
+        InitializeCriticalSection(&g_scriptLock);
+        g_scriptLockInit = true;
+    }
+    if (!g_scriptDoneEvent)
+        g_scriptDoneEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+
+    g_veh = AddVectoredExceptionHandler(1, GuardHandler);
     EnsureFocusFilter();
 
     HANDLE thread = CreateThread(nullptr, 0, ServerThread, nullptr, 0, nullptr);

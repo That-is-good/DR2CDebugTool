@@ -35,6 +35,8 @@ target_include_directories(DR2CAgent PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Common
 )
 
+target_link_libraries(DR2CAgent PRIVATE user32)
+
 # 注入到游戏进程后不能依赖外部 MinGW 运行库，必须静态链接。
 target_compile_options(DR2CAgent PRIVATE
     -fno-exceptions

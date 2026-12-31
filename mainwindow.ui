@@ -268,11 +268,11 @@
            </item>
            <item row="2" column="0">
             <widget class="QLabel" name="charaMainEventsLabel">
-             <property name="text">
-              <string>主事件脚本（人类）</string>
-             </property>
              <property name="toolTip">
               <string>角色结构里的 main_events 字段（人类角色使用）</string>
+             </property>
+             <property name="text">
+              <string>主事件脚本（人类）</string>
              </property>
             </widget>
            </item>
@@ -297,11 +297,11 @@
            </item>
            <item row="2" column="9">
             <widget class="QPushButton" name="charaMainEventsBtn">
+             <property name="toolTip">
+              <string>从读取到的 .df 脚本模板中选择 main_events 词，直接查询游戏词典得到脚本字 xt 并写入当前人类角色（不执行脚本）</string>
+             </property>
              <property name="text">
               <string>选择脚本…</string>
-             </property>
-             <property name="toolTip">
-              <string>从读取到的 .df 脚本模板中选择 main_events 词，并由游戏解释器绑定到当前人类角色</string>
              </property>
             </widget>
            </item>
@@ -495,6 +495,16 @@
               <item>
                <widget class="QComboBox" name="entityAreacomboBox"/>
               </item>
+              <item>
+               <widget class="QCheckBox" name="showObstaclesCheckBox">
+                <property name="text">
+                 <string>显示障碍物</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
              </layout>
             </widget>
            </item>
@@ -617,16 +627,7 @@ color: rgb(255, 255, 255);</string>
     </item>
    </layout>
   </widget>
-  <widget class="QMenuBar" name="menubar">
-   <property name="geometry">
-    <rect>
-     <x>0</x>
-     <y>0</y>
-     <width>1400</width>
-     <height>21</height>
-    </rect>
-   </property>
-  </widget>
+  <widget class="QMenuBar" name="menubar"/>
   <widget class="QStatusBar" name="statusbar"/>
  </widget>
  <tabstops>

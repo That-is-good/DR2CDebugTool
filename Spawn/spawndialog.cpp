@@ -12,7 +12,6 @@
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFormLayout>
 #include <QFrame>
@@ -28,7 +27,6 @@
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QStackedWidget>
-#include <QThread>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -228,7 +226,7 @@ void SpawnDialog::buildUi()
     form->addRow(m_aiLabel, m_aiSpin);
     rightLayout->addLayout(form);
 
-    // 脚本（cyoa / events / action）：下拉显示指针地址，只能选择；“选择脚本…”从脚本模板挑选并现场绑定
+    // 脚本（cyoa / events / action）：下拉显示指针地址，只能选择；“选择脚本…”从脚本模板挑选、原生查词后直接写入字段
     auto *scriptBox = new QWidget(this);
     // 三个槽的通俗说明放在悬停提示里，避免占用界面空间
     scriptBox->setToolTip(tr("脚本槽说明：\n"
@@ -252,20 +250,14 @@ void SpawnDialog::buildUi()
                           + tr("\n列表显示脚本对象指针地址，只能选择；"
                                "从脚本模板里挑选脚本词请点右侧“选择脚本…”。"));
         auto *setBtn = new QPushButton(tr("选择脚本…"), row);
-        setBtn->setToolTip(tr("从读取到的 .df 脚本模板中选择脚本词，由游戏解释器现场绑定；"
-                              "修改属性时立即生效。"));
-        if (!m_memMgr || !m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
+        setBtn->setToolTip(tr("从读取到的 .df 脚本模板中选择脚本词，直接查询游戏词典得到脚本字 xt；"
+                              "点击“应用”后才写入实体，取消不会修改。"));
+        if (!m_memMgr || m_memMgr->gameLayout().scriptVmRva == 0
+            || m_memMgr->gameLayout().scriptLookupRva == 0) {
             setBtn->setEnabled(false);
-            setBtn->setToolTip(tr("当前游戏构建未识别脚本执行函数，无法按脚本词设置。"));
+            setBtn->setToolTip(tr("当前游戏版本未识别 DeathForth 词典查词函数，无法按脚本词设置。"));
         }
         connect(setBtn, &QPushButton::clicked, this, [this, slot]() { onSetScriptClicked(slot); });
-        connect(combo, &QComboBox::currentIndexChanged, this, [this, slot](int) {
-            if (m_filling)
-                return;
-            // 用户改选了别的地址/“不修改”：取消尚未生成绑定的脚本表达式
-            if (!m_scriptExpr[slot].isEmpty())
-                clearPendingScript(slot);
-        });
         rowLayout->addWidget(combo, 1);
         rowLayout->addWidget(setBtn);
         label->setToolTip(combo->toolTip());
@@ -515,21 +507,6 @@ void SpawnDialog::setScriptComboValue(QComboBox *combo, quint32 value)
     combo->setCurrentIndex(index);
 }
 
-void SpawnDialog::clearPendingScript(int slot)
-{
-    if (slot < 0 || slot > 2)
-        return;
-    m_scriptExpr[slot].clear();
-    QComboBox *combo = (slot == 0) ? m_cyoaCombo : (slot == 1 ? m_eventsCombo : m_actionCombo);
-    if (!combo)
-        return;
-    const QString prefix = tr("待生成绑定：");
-    for (int i = combo->count() - 1; i >= 0; --i) {
-        if (!combo->itemData(i).isValid() && combo->itemText(i).startsWith(prefix))
-            combo->removeItem(i);
-    }
-}
-
 void SpawnDialog::onSetScriptClicked(int slot)
 {
     if (slot < 0 || slot > 2)
@@ -542,12 +519,9 @@ void SpawnDialog::onSetScriptClicked(int slot)
 
     const QString slotName = scriptTemplateSlotName(slot);
 
-    // 先用 find 探测模板词在当前词表里是否真的可用，避免列表里全是 word not found
-    QApplication::setOverrideCursor(Qt::WaitCursor); // 探测词表期间稍作等待
-    const ScriptTemplateProbeResult probe = probeScriptTemplates(
-        m_wordIndex, slot, m_memMgr, m_gameData,
-        m_mode == Mode::Edit ? m_editThingId : 0,
-        m_mode == Mode::Edit ? m_editThingAddr : 0);
+    // 直接查询当前游戏词典得到可用模板，不执行脚本
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const ScriptTemplateProbeResult probe = probeScriptTemplates(m_wordIndex, slot, m_memMgr);
     QApplication::restoreOverrideCursor();
 
     ScriptTemplateDialog picker(m_wordIndex, slot, slotName, probe.available, probe.probed, this);
@@ -556,19 +530,7 @@ void SpawnDialog::onSetScriptClicked(int slot)
     const QString word = picker.selectedWord().trimmed();
     if (word.isEmpty())
         return;
-    QString expr = picker.selectedExpr().trimmed();
-    if (expr.isEmpty())
-        expr = QStringLiteral("' %1").arg(word);
-    expr = resolveScriptExpr(m_wordIndex, slot, word, expr, m_memMgr, m_gameData, this);
-    if (expr.isEmpty())
-        return;
 
-    // 修改模式：直接让游戏解释器绑定到当前实体，然后读回实际指针地址
-    if (!m_memMgr || !m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
-        QMessageBox::warning(this, tr("无法设置脚本"),
-                             tr("当前游戏构建未识别脚本执行函数，无法按脚本模板设置。"));
-        return;
-    }
     if (m_gameData == nullptr || m_editThingAddr == 0 || m_editThingId == 0) {
         QMessageBox::warning(this, tr("无法设置脚本"), tr("找不到当前实体的 ID 或地址。"));
         return;
@@ -576,50 +538,25 @@ void SpawnDialog::onSetScriptClicked(int slot)
 
     const ThingData before = m_gameData->readThing(m_editThingAddr);
     if (before.id == 0 || before.id != m_editThingId) {
-        // 临时加载区域脚本可能重置地图，导致目标实体消失或槽位被复用
         QMessageBox::warning(this, tr("无法设置脚本"),
                              tr("目标实体已失效（可能被场景重置或释放），请关闭对话框后重新选择实体。"));
         return;
     }
-    const quint32 oldPtr = (slot == 0) ? before.cyoa : (slot == 1 ? before.events : before.action);
-    const QString cmd = QStringLiteral("%1 %2 #thing %3")
-                            .arg(expr)
-                            .arg(m_editThingId)
-                            .arg(scriptTemplateSlotSetter(slot));
-    if (!m_memMgr->ScriptEvaluateStringSafe(cmd)) {
-        QMessageBox::warning(this, tr("设置脚本失败"),
-                             tr("脚本命令发送失败：\n%1").arg(cmd));
-        return;
-    }
 
-    // 脚本由 Agent 派发到游戏主线程执行，轮询等指针变化，避免读得太早误报未生效
-    quint32 newPtr = oldPtr;
-    QElapsedTimer timer;
-    timer.start();
-    for (;;) {
-        const ThingData cur = m_gameData->readThing(m_editThingAddr);
-        newPtr = (slot == 0) ? cur.cyoa : (slot == 1 ? cur.events : cur.action);
-        if (newPtr != oldPtr)
-            break;
-        if (timer.elapsed() >= 800)
-            break;
-        QThread::msleep(15);
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    }
-    if (newPtr == oldPtr) {
-        QMessageBox::warning(this, tr("脚本未生效"),
-                             tr("已选择脚本模板 %1，但 %2 指针没有变化"
-                                "（可能该词不在当前场景/词表，或与原值相同）。\n"
-                                "请查看游戏控制台中的脚本报错。\n命令：%3")
-                                 .arg(word, slotName, cmd));
+    // 原生查词；未加载词经确认后加载其来源 .df。这里只更新脚本下拉框，
+    // 真正写入实体要等用户点击“应用”，取消时直接丢弃，不再立即修改目标实体。
+    const quint32 xt = resolveScriptWordXtWithLoad(m_wordIndex, slot, word, m_memMgr, this);
+    if (xt == 0)
         return;
-    }
 
-    clearPendingScript(slot);
-    m_scriptForceDirty[slot] = true;
+    int index = combo->findData(xt);
+    if (index < 0) {
+        combo->addItem(QString("0x%1  %2").arg(xt, 8, 16, QChar('0')).arg(word), xt);
+        index = combo->count() - 1;
+    }
     {
         QSignalBlocker blocker(combo);
-        setScriptComboValue(combo, newPtr);
+        combo->setCurrentIndex(index);
     }
 }
 
@@ -760,8 +697,7 @@ void SpawnDialog::onWeaponSelectionChanged()
     m_request.spriteId = spriteId;
     m_spriteSpin->setValue(static_cast<int>(spriteId));
     updatePreview();
-    updateInfoLabel(tr("武器索引 %1（生成时由游戏直接初始化武器数据）")
-                        .arg(m_request.weaponId));
+    updateInfoLabel(tr("武器索引 %1").arg(m_request.weaponId));
 }
 
 void SpawnDialog::updatePreview()
@@ -812,10 +748,6 @@ void SpawnDialog::applyInitial(const ThingData &thing)
     m_initialScript[0] = thing.cyoa;
     m_initialScript[1] = thing.events;
     m_initialScript[2] = thing.action;
-    for (int i = 0; i < 3; ++i) {
-        m_scriptExpr[i].clear();
-        m_scriptForceDirty[i] = false;
-    }
 
     const int row = categoryRowForThing(thing);
     m_categoryList->setCurrentRow(row);
@@ -893,24 +825,12 @@ void SpawnDialog::accept()
     for (int i = 0; i < 3; ++i) {
         m_request.scriptDirty[i] = false;
         m_request.scripts[i] = 0;
-        m_request.scriptExpr[i].clear();
         if (m_mode == Mode::Create)
             continue; // 生成实体时不指定脚本，生成后到“修改实体属性”里设置
-        if (!m_scriptExpr[i].isEmpty()) {
-            // 新建时录入的脚本词/表达式：生成后由主窗口发送绑定命令
-            m_request.scriptExpr[i] = m_scriptExpr[i];
-            continue;
-        }
         quint32 value = 0;
-        if (!scriptValueFromCombo(scriptCombos[i], &value)) {
-            // 修改模式下刚用“选择脚本…”绑定过、随后又改回“不修改”：应用时还原原指针
-            if (m_mode == Mode::Edit && m_scriptForceDirty[i]) {
-                m_request.scriptDirty[i] = true;
-                m_request.scripts[i] = m_initialScript[i];
-            }
-            continue;
-        }
-        if (m_mode == Mode::Create || m_scriptForceDirty[i] || value != m_initialScript[i]) {
+        if (!scriptValueFromCombo(scriptCombos[i], &value))
+            continue; // 不修改
+        if (value != m_initialScript[i]) {
             m_request.scriptDirty[i] = true;
             m_request.scripts[i] = value;
         }
@@ -951,26 +871,4 @@ void SpawnDialog::accept()
     }
 
     QDialog::accept();
-}
-
-void SpawnDialog::reject()
-{
-    // 修改模式下“选择脚本…”是立即写入解释器的；取消对话框时还原到打开前的指针
-    if (m_mode == Mode::Edit && m_gameData != nullptr && m_editThingAddr != 0) {
-        bool needRestore = false;
-        for (int i = 0; i < 3; ++i)
-            needRestore = needRestore || m_scriptForceDirty[i];
-        if (needRestore) {
-            m_gameData->modifyThing(m_editThingAddr, [this](ThingData &th) {
-                for (int i = 0; i < 3; ++i) {
-                    if (!m_scriptForceDirty[i])
-                        continue;
-                    if (i == 0) th.cyoa = m_initialScript[0];
-                    else if (i == 1) th.events = m_initialScript[1];
-                    else th.action = m_initialScript[2];
-                }
-            });
-        }
-    }
-    QDialog::reject();
 }

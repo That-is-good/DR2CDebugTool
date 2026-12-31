@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <QByteArray>
 #include <QRect>
+#include <QStringList>
 #include <QVector>
 
 #include "base.h"
@@ -20,6 +21,19 @@
 //   2. 通过命名管道 \\.\pipe\DR2CTool_<pid> 与 Agent 通信；
 //   3. 对上层保持原有 API（readMemory/writeMemory/CallFunction 等）不变。
 // ============================================================================
+
+struct ScriptWordLookupQuery
+{
+    QString word;
+    QStringList scopes; // 外层→内层命名空间名；空表示只查根词表
+};
+
+struct ScriptWordLookupResult
+{
+    bool found = false;
+    quint32 xt = 0;
+    quint32 nsKey = 0;
+};
 
 struct HoverInfo
 {
@@ -87,6 +101,9 @@ public:
                       quint64 *retValue = nullptr) const;
 
     bool ScriptEvaluateStringSafe(const QString&) const;
+    // 原生查词：直接查询游戏 DeathForth 词典，不执行脚本
+    bool lookupScriptWords(const QVector<ScriptWordLookupQuery> &queries,
+                           QVector<ScriptWordLookupResult> *results) const;
     bool FreeThing(quint64) const;
     quint64 AllocateEntity(qint8) const;
     quint64 AllocateThing(qint8) const;

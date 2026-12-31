@@ -42,8 +42,6 @@ struct SpawnRequest {
     // 脚本槽位：0=cyoa 1=events 2=action；scriptDirty 表示该槽需要直接写入指针
     bool scriptDirty[3] = {false, false, false};
     quint32 scripts[3] = {0, 0, 0};
-    // 新建实体时通过“设置脚本”录入的脚本表达式：非空则生成后由游戏解释器现场绑定
-    QString scriptExpr[3];
 
     qint8 chassis = 0;
     qint8 chassisMax = 0;
@@ -93,9 +91,7 @@ private:
     bool scriptValueFromCombo(QComboBox *combo, quint32 *value) const;
     void setScriptComboValue(QComboBox *combo, quint32 value);
     void onSetScriptClicked(int slot);
-    void clearPendingScript(int slot);
     void accept() override;
-    void reject() override;
 
     MemoryManager *m_memMgr;
     GameDataReader *m_gameData;
@@ -123,8 +119,6 @@ private:
     QComboBox *m_cyoaCombo = nullptr;
     QComboBox *m_eventsCombo = nullptr;
     QComboBox *m_actionCombo = nullptr;
-    QString m_scriptExpr[3];                 // 新建时待生成绑定的脚本表达式
-    bool m_scriptForceDirty[3] = {false, false, false};
     quint32 m_initialScript[3] = {0, 0, 0}; // 修改前的三个脚本指针
     quint32 m_editThingId = 0;
     quint64 m_editThingAddr = 0;

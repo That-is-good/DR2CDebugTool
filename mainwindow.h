@@ -162,6 +162,7 @@ private:
     // 把模板人类的整个角色结构原始复制到新角色的槽位，再修正角色与实体的绑定字段
     bool applyHumanTemplate(quint64 newThingAddr, quint64 srcThingAddr, quint32 newCharId);
     void RenderMapTileLayerAt(const QPointF &scenePos);
+    void updateObstacleItems(const QList<int> &regions, const QList<MapAreaData> &areaMetas);
 
     bool isAttached() const;
     bool hasEditingFocus() const;
@@ -195,6 +196,9 @@ private:
     QPixmap m_leaderPixmap;
     QGraphicsItemGroup *m_backgroundGroup = nullptr; // 区域背景/标签组
     QString m_layoutSignature;                   // 区域布局签名，变化时重建背景
+    QGraphicsItemGroup *m_obstacleGroup = nullptr;   // 地图障碍物图块组（统一开关控制）
+    QString m_obstacleSignature;                     // 障碍物元数据签名（区域/指针/尺寸），变化时重建
+    QString m_obstacleContentSignature;              // 障碍物单元格内容哈希，捕获同指针下的内容变化
 
     // 拖拽实体状态
     bool m_draggingEntity = false;

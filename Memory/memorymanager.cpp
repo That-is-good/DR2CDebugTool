@@ -1057,6 +1057,8 @@ bool MemoryManager::fetchLayout(QString *error)
     m_gameLayout.nextThingIdRva = info.nextThingIdRva;
     m_gameLayout.cameraMapLayerRva = info.cameraMapLayerRva;
     m_gameLayout.playerThingArrayRva = info.playerThingArrayRva;
+    m_gameLayout.scriptVmRva = info.scriptVmRva;
+    m_gameLayout.scriptLookupRva = info.scriptLookupRva;
     m_gameLayout.thingStride = info.thingStride;
     m_gameLayout.characterStride = info.characterStride;
     m_gameLayout.weaponStride = info.weaponStride;
@@ -1259,6 +1261,62 @@ bool MemoryManager::ScriptEvaluateStringSafe(const QString &script) const
     dr2c::CallResponse reply{};
     std::memcpy(&reply, response.constData(), sizeof(reply));
     return status == static_cast<quint32>(dr2c::Status::Ok) && reply.ok != 0;
+}
+
+bool MemoryManager::lookupScriptWords(const QVector<ScriptWordLookupQuery> &queries,
+                                      QVector<ScriptWordLookupResult> *results) const
+{
+    if (!results)
+        return false;
+    results->clear();
+    if (!m_pipe || !m_gameLayout.valid)
+        return false;
+    if (queries.size() > 4096)
+        return false;
+
+    QByteArray payload;
+    auto appendU32 = [&payload](quint32 value) {
+        payload.append(static_cast<char>(value & 0xff));
+        payload.append(static_cast<char>((value >> 8) & 0xff));
+        payload.append(static_cast<char>((value >> 16) & 0xff));
+        payload.append(static_cast<char>((value >> 24) & 0xff));
+    };
+    auto appendString = [&](const QString &text) {
+        const QByteArray utf8 = text.toUtf8();
+        appendU32(static_cast<quint32>(utf8.size()));
+        payload.append(utf8);
+    };
+
+    appendU32(static_cast<quint32>(queries.size()));
+    for (const ScriptWordLookupQuery &query : queries) {
+        appendString(query.word);
+        appendU32(static_cast<quint32>(query.scopes.size()));
+        for (const QString &scope : query.scopes)
+            appendString(scope);
+    }
+
+    QByteArray response;
+    quint32 status = 0;
+    if (!sendRequest(static_cast<quint16>(dr2c::Command::ScriptLookup), payload,
+                     &response, &status) ||
+        status != static_cast<quint32>(dr2c::Status::Ok)) {
+        return false;
+    }
+    const int recordSize = static_cast<int>(sizeof(dr2c::ScriptLookupResult));
+    if (response.size() != static_cast<int>(queries.size()) * recordSize)
+        return false;
+
+    results->resize(queries.size());
+    for (int i = 0; i < queries.size(); ++i) {
+        dr2c::ScriptLookupResult reply{};
+        std::memcpy(&reply, response.constData() + i * recordSize, sizeof(reply));
+        ScriptWordLookupResult item;
+        item.found = reply.found != 0 && reply.xt != 0;
+        item.xt = reply.xt;
+        item.nsKey = reply.nsKey;
+        (*results)[i] = item;
+    }
+    return true;
 }
 
 bool MemoryManager::FreeThing(quint64 curThingPtr) const

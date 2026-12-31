@@ -101,7 +101,7 @@ struct CharacterData {
 
 struct MapAreaData {
     quint32 resource_id = 0;   // 0x00
-    // quint8* cell_data;       // 0x04 略
+    quint32 cell_data = 0;     // 0x04 格子数组指针
     qint32 width = 0;          // 0x08 列数
     qint32 height = 0;         // 0x0C 行数
     qint32 tile_width = 0;     // 0x10 格子宽度（像素）
@@ -115,6 +115,27 @@ struct MapAreaData {
     // void* render_callback;   // 0x30
 
     bool valid() const { return width > 0 && height > 0; }
+};
+
+// 地图障碍图块里的单个绘制层
+struct MapObstacleLayerData {
+    quint16 spriteId = 0; // 实际精灵帧编号 = 层里存的 spriteid + 层偏移字节
+    qint8 offX = 0;
+    qint8 offY = 0;
+    quint8 flipX = 0;
+    qint8 rot = 0;        // 旋转，游戏按 90° * rot 处理
+    quint8 layer = 0;     // 原图层号 0..4
+};
+
+// 地图上的静态障碍图块（来自 MapArea.cell_data 的实心 tile）
+struct MapObstacleData {
+    qint32 tileX = 0;
+    qint32 tileY = 0;
+    quint8 tileId = 0;
+    quint8 layerCount = 0;
+    quint8 shelfOverlay = 0; // tile+0x10D，货架在 layer3 额外叠加 frame+16
+    // 优先收集 WALLSIDE / WALLTOP / FINAL 中非空的层；都没有时回退地面层
+    MapObstacleLayerData layers[3];
 };
 
 struct MissionStateData {

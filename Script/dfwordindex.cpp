@@ -36,6 +36,21 @@ QString cleanDoc(const QString &comment)
     return text;
 }
 
+// 把文件相对路径归一成游戏资源里的逻辑路径（deathforth/...）：
+// 本体脚本原样返回；mod 脚本取路径里 deathforth/ 起始的尾部（如
+// mods/<id>/assets/dr2c/deathforth/base.df → deathforth/base.df），用于判断 mod 对本体文件的覆盖。
+QString logicalDfPath(const QString &rel)
+{
+    QString norm = rel;
+    norm.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (norm.startsWith(QLatin1String("deathforth/"), Qt::CaseInsensitive))
+        return norm;
+    const int pos = norm.indexOf(QLatin1String("/deathforth/"), 0, Qt::CaseInsensitive);
+    if (pos >= 0)
+        return norm.mid(pos + 1);
+    return norm;
+}
+
 // 按空白切分（.df 里常用制表符，不能用简单 split(' ')）
 QStringList fastTokens(const QString &line)
 {
@@ -273,9 +288,15 @@ void DfWordIndex::rebuild(const QString &gameDir)
 {
     m_words.clear();
     m_index.clear();
+    m_wordPriority.clear();
+    m_definitionFiles.clear();
     m_natives.clear();
     m_nativeSet.clear();
     for (auto &map : m_handlerMaps)
+        map.clear();
+    for (auto &map : m_handlerPriority)
+        map.clear();
+    for (auto &map : m_handlerScopes)
         map.clear();
     m_fileCount = 0;
     m_gameDir = gameDir;
@@ -286,17 +307,48 @@ void DfWordIndex::rebuild(const QString &gameDir)
     loadNativeWords(gameDir);
 
     const QDir root(gameDir);
-    // deathforth 是游戏脚本本体，mods 里的 .df 可能新增或覆盖词
+    // deathforth 是游戏脚本本体；mods 下的 .df 可能新增或按同路径覆盖本体脚本。
+    // 先收集文件（固定排序），再跳过被 mod 覆盖的本体文件，避免旧定义/旧引用残留。
+    struct DfFileEntry {
+        QString path;
+        QString rel;
+        QString logical;
+        int priority = 0; // 0=本体，1=mods
+    };
+    QVector<DfFileEntry> entries;
     for (const char *sub : {"deathforth", "mods"}) {
-        const QString path = root.filePath(QString::fromLatin1(sub));
-        if (!QFileInfo(path).isDir())
+        const int priority = (QString::fromLatin1(sub) == QLatin1String("mods")) ? 1 : 0;
+        const QString rootPath = root.filePath(QString::fromLatin1(sub));
+        if (!QFileInfo(rootPath).isDir())
             continue;
-        QDirIterator it(path, QStringList() << QStringLiteral("*.df"), QDir::Files,
+        QDirIterator it(rootPath, QStringList() << QStringLiteral("*.df"), QDir::Files,
                         QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QString file = it.next();
-            scanFile(file, gameDir);
+            const QString rel = root.relativeFilePath(file);
+            DfFileEntry entry;
+            entry.path = file;
+            entry.rel = rel;
+            entry.logical = logicalDfPath(rel);
+            entry.priority = priority;
+            entries.append(entry);
         }
+    }
+    QSet<QString> modOverridden;
+    for (const DfFileEntry &entry : entries) {
+        if (entry.priority > 0 && entry.logical.startsWith(QLatin1String("deathforth/"), Qt::CaseInsensitive))
+            modOverridden.insert(entry.logical.toLower());
+    }
+    // 本体在前（保留原始注释与首个定义），mod 在后（同名定义/引用覆盖本体）；同层按路径排序保证稳定
+    std::sort(entries.begin(), entries.end(), [](const DfFileEntry &a, const DfFileEntry &b) {
+        if (a.priority != b.priority)
+            return a.priority < b.priority;
+        return a.rel.compare(b.rel, Qt::CaseInsensitive) < 0;
+    });
+    for (const DfFileEntry &entry : entries) {
+        if (entry.priority == 0 && modOverridden.contains(entry.logical.toLower()))
+            continue;
+        scanFile(entry.path, entry.rel, entry.priority);
     }
 
     std::sort(m_words.begin(), m_words.end(), [](const DfWord &a, const DfWord &b) {
@@ -354,7 +406,7 @@ void DfWordIndex::loadNativeWords(const QString &gameDir)
     m_natives.sort(Qt::CaseInsensitive);
 }
 
-void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
+void DfWordIndex::scanFile(const QString &path, const QString &rel, int priority)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -365,7 +417,6 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
         return;
     ++m_fileCount;
 
-    const QString rel = QDir(gameDir).relativeFilePath(path);
     const QStringList lines = text.split(QLatin1Char('\n'));
 
     QString pendingDoc;
@@ -414,27 +465,54 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
             for (const HandlerMarker &hm : markers) {
                 if (!codeLine.contains(QLatin1String(hm.marker)))
                     continue;
+                auto &map = m_handlerMaps[hm.slot];
+                auto &prioMap = m_handlerPriority[hm.slot];
+                auto &scopeMap = m_handlerScopes[hm.slot];
                 for (const ScopedRef &ref : scopedRefs) {
-                    auto &map = m_handlerMaps[hm.slot];
-                    if (!map.contains(ref.name)) {
+                    const int oldPriority = prioMap.value(ref.name, -1);
+                    if (oldPriority < priority) {
+                        // mod 引用覆盖本体引用；同优先级保留首个（固定排序后的首次出现）
                         DfHandlerCandidate candidate;
                         candidate.name = ref.name;
                         candidate.file = rel;
                         candidate.line = i + 1;
                         candidate.scope = ref.scope;
                         map.insert(ref.name, candidate);
+                        prioMap.insert(ref.name, priority);
+                        scopeMap.insert(ref.name, QVector<QStringList>() << ref.scope);
+                    } else if (oldPriority == priority) {
+                        QVector<QStringList> &scopes = scopeMap[ref.name];
+                        if (!scopes.contains(ref.scope))
+                            scopes.append(ref.scope);
                     }
                 }
             }
         }
 
-        // cyoa: / cyoa-bridge: 定义（cyoa{ ... } 块里的交互词，不是普通 ":" 定义）
-        if (trimmed.startsWith(QLatin1String("cyoa:"))
-            || trimmed.startsWith(QLatin1String("cyoa-bridge:"))) {
-            const QString prefix = trimmed.startsWith(QLatin1String("cyoa-bridge:"))
-                                       ? QStringLiteral("cyoa-bridge:")
-                                       : QStringLiteral("cyoa:");
-            int pos = prefix.size();
+        // cyoa: / cyoa-blank: / cyoa-interactee: / cyoa-choice: / cyoa-bridge: 定义
+        // （cyoa{ ... } 块里的交互词，不是普通 ":" 定义）
+        QString cyoaPrefix;
+        bool cyoaEntry = false;
+        static const struct {
+            const char *prefix;
+            bool entry;
+        } kCyoaPrefixes[] = {
+            {"cyoa-interactee:", true},
+            {"cyoa-choice:", false},
+            {"cyoa-bridge:", false},
+            {"cyoa-blank:", true},
+            {"cyoa:", true},
+        };
+        for (const auto &cp : kCyoaPrefixes) {
+            const QLatin1String p(cp.prefix);
+            if (trimmed.startsWith(p)) {
+                cyoaPrefix = p;
+                cyoaEntry = cp.entry;
+                break;
+            }
+        }
+        if (!cyoaPrefix.isEmpty()) {
+            int pos = cyoaPrefix.size();
             while (pos < trimmed.size() && trimmed.at(pos).isSpace())
                 ++pos;
             int end = pos;
@@ -451,7 +529,40 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                 word.signature = signatureOf(trimmed);
                 word.doc = cleanDoc(pendingDoc);
                 word.scope = definitionScope;
-                addWord(word);
+                word.isCyoaEntry = cyoaEntry;
+                addWord(word, priority);
+                if (cyoaEntry) {
+                    // cyoa 入口脚本本身就是模板候选（很多雇佣/事件脚本通过 card-pair: 或 deck 数据引用，
+                    // 不会出现 '.cyoa!' 文本，只靠 handler 引用提取会漏掉）
+                    auto &map = m_handlerMaps[0];
+                    auto &prioMap = m_handlerPriority[0];
+                    auto &scopeMap = m_handlerScopes[0];
+                    const int oldPriority = prioMap.value(name, -1);
+                    if (oldPriority < priority) {
+                        DfHandlerCandidate candidate;
+                        candidate.name = name;
+                        candidate.file = rel;
+                        candidate.line = i + 1;
+                        candidate.scope = definitionScope;
+                        map.insert(name, candidate);
+                        prioMap.insert(name, priority);
+                        QVector<QStringList> &scopes = scopeMap[name];
+                        if (!scopes.contains(definitionScope))
+                            scopes.append(definitionScope);
+                    } else if (oldPriority == priority) {
+                        QVector<QStringList> &scopes = scopeMap[name];
+                        if (!scopes.contains(definitionScope))
+                            scopes.append(definitionScope);
+                        if (!map.contains(name)) {
+                            DfHandlerCandidate candidate;
+                            candidate.name = name;
+                            candidate.file = rel;
+                            candidate.line = i + 1;
+                            candidate.scope = definitionScope;
+                            map.insert(name, candidate);
+                        }
+                    }
+                }
             }
             pendingDoc.clear();
             continue;
@@ -478,25 +589,23 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                 word.signature = signatureOf(trimmed);
                 word.doc = cleanDoc(pendingDoc);
                 word.scope = definitionScope;
-                addWord(word);
+                addWord(word, priority);
             }
             pendingDoc.clear();
             continue;
         }
 
-        // 常量与枚举名也纳入索引，方便补全
-        if (trimmed.contains(QLatin1String("constant")) || trimmed.contains(QLatin1String("enum"))) {
-            const QStringList tokens = fastTokens(trimmed);
-            if (tokens.size() >= 2) {
-                const int constantAt = tokens.indexOf(QStringLiteral("constant"));
-                const int enumAt = tokens.indexOf(QStringLiteral("enum"));
-                QString name;
-                if (constantAt >= 1 && constantAt + 1 < tokens.size())
-                    name = tokens.at(constantAt + 1);
-                else if (enumAt >= 0 && enumAt + 1 < tokens.size())
-                    name = tokens.at(enumAt + 1);
-
-                if (!name.isEmpty() && !name.at(0).isDigit()) {
+        // 常量与枚举名也纳入索引，方便补全（在去掉注释/字符串后的代码行上判断，避免注释误收词）
+        if (codeTrimmed.contains(QLatin1String("constant")) || codeTrimmed.contains(QLatin1String("enum"))) {
+            const QStringList tokens = fastTokens(codeTrimmed);
+            for (int t = 0; t < tokens.size(); ++t) {
+                const QString &token = tokens.at(t);
+                if (token == QLatin1String("constant")) {
+                    if (t + 1 >= tokens.size())
+                        continue;
+                    const QString name = tokens.at(t + 1);
+                    if (!isVocabName(name) || name.at(0).isDigit())
+                        continue;
                     DfWord word;
                     word.name = name;
                     word.file = rel;
@@ -504,7 +613,22 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
                     word.doc = cleanDoc(pendingDoc);
                     word.isConstant = true;
                     word.scope = definitionScope;
-                    addWord(word);
+                    addWord(word, priority);
+                } else if (token == QLatin1String("enum")) {
+                    // enum 可连续定义多个名字，只收紧跟其后的合法词名
+                    for (int n = t + 1; n < tokens.size(); ++n) {
+                        const QString &name = tokens.at(n);
+                        if (!isVocabName(name) || name.at(0).isDigit())
+                            break;
+                        DfWord word;
+                        word.name = name;
+                        word.file = rel;
+                        word.line = i + 1;
+                        word.doc = cleanDoc(pendingDoc);
+                        word.isConstant = true;
+                        word.scope = definitionScope;
+                        addWord(word, priority);
+                    }
                 }
             }
         }
@@ -512,13 +636,31 @@ void DfWordIndex::scanFile(const QString &path, const QString &gameDir)
     }
 }
 
-void DfWordIndex::addWord(const DfWord &word)
+void DfWordIndex::addWord(const DfWord &word, int priority)
 {
-    // 同名只保留首个定义：多数 .df 里后续只是重复声明，首个通常带注释
-    if (m_index.contains(word.name))
+    if (!word.isConstant && !word.file.isEmpty()) {
+        QStringList &files = m_definitionFiles[word.name];
+        if (!files.contains(word.file))
+            files.append(word.file);
+    }
+    const auto it = m_index.constFind(word.name);
+    if (it == m_index.constEnd()) {
+        m_index.insert(word.name, static_cast<int>(m_words.size()));
+        m_words.append(word);
+        m_wordPriority.insert(word.name, priority);
         return;
-    m_index.insert(word.name, static_cast<int>(m_words.size()));
-    m_words.append(word);
+    }
+    // 同优先级保留首个定义（多数 .df 里后续只是重复声明，首个通常带注释）；
+    // mod 定义（priority 更高）覆盖本体旧定义，mod 没写注释时沿用本体注释。
+    const int index = it.value();
+    const int oldPriority = m_wordPriority.value(word.name, 0);
+    if (priority <= oldPriority)
+        return;
+    DfWord updated = word;
+    if (updated.doc.isEmpty())
+        updated.doc = m_words.at(index).doc;
+    m_words[index] = updated;
+    m_wordPriority.insert(word.name, priority);
 }
 
 QStringList DfWordIndex::nativeComplete(const QString &prefix, int limit) const
@@ -575,6 +717,21 @@ const DfWord *DfWordIndex::findWord(const QString &name) const
     return &m_words.at(*it);
 }
 
+QList<DfWord> DfWordIndex::cyoaEntryDefinitions() const
+{
+    QList<DfWord> result;
+    for (const DfWord &word : m_words) {
+        if (word.isCyoaEntry)
+            result.append(word);
+    }
+    return result;
+}
+
+QStringList DfWordIndex::definitionFiles(const QString &name) const
+{
+    return m_definitionFiles.value(name);
+}
+
 QList<DfHandlerCandidate> DfWordIndex::handlerCandidates(int slot) const
 {
     QList<DfHandlerCandidate> result;
@@ -586,6 +743,19 @@ QList<DfHandlerCandidate> DfWordIndex::handlerCandidates(int slot) const
               [](const DfHandlerCandidate &a, const DfHandlerCandidate &b) {
                   return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
               });
+    return result;
+}
+
+QList<QStringList> DfWordIndex::handlerScopes(int slot, const QString &name) const
+{
+    QList<QStringList> result;
+    if (slot < 0 || slot > 3)
+        return result;
+    const auto it = m_handlerScopes[slot].constFind(name);
+    if (it != m_handlerScopes[slot].constEnd()) {
+        for (const QStringList &scope : it.value())
+            result.append(scope);
+    }
     return result;
 }
 

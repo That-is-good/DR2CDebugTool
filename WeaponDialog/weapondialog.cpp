@@ -220,7 +220,7 @@ void WeaponDialog::showWeapon(int index)
     addSection(tr("近战"));
     addRow(tr("近战伤害"), num(weapon.power, 3));
     addRow(tr("攻击冷却"), tr("%1 秒").arg(num(weapon.cooldown, 3)));
-    addRow(tr("攻击间隔"), tr("%1 秒（下限 0.6，属性按 1 计）").arg(num(meleeInterval, 3)));
+    addRow(tr("攻击间隔"), tr("%1 秒（属性按 1 计）").arg(num(meleeInterval, 3)));
     addRow(tr("击退力"), num(weapon.knockback, 3));
     addRow(tr("群体攻击"), QString::number(weapon.meleeExtraHits));
     addRow(tr("群体攻击概率"), ratio(weapon.meleeExtraChance));
@@ -267,8 +267,7 @@ void WeaponDialog::showWeapon(int index)
         addRow(tr("脚本开火"), tr("是（伤害可能被脚本覆盖，DPS 仅供参考）"));
     addRow(tr("射击威力"), num(weapon.shotPower, 3));
     addRow(tr("单次命中伤害期望"), tr("%1（power_max 5.0 截断）").arg(num(damagePerHit, 2)));
-    addRow(tr("伤害上限 power_max"), tr("5.0（弹丸创建时固定写入，脚本穿透新建弹丸时回落为 5.0；"
-                                         "脚本开火的武器可能另行改写）"));
+    addRow(tr("伤害上限 power_max"), tr("5.0（引擎默认，脚本可改写）"));
     addRow(tr("弹丸半径（+0x114）"), num(weapon.bulletRad, 3));
     addRow(tr("爆炸系数 boom_factor"), num(weapon.boomFactor, 3));
     addRow(tr("射击击退"), num(weapon.shotKnockback, 3));
@@ -307,25 +306,17 @@ void WeaponDialog::showWeapon(int index)
     addRow(tr("技能角度范围 skill_angle_range"), num(weapon.skillAngleRange, 2));
 
     addSection(tr("说明"));
-    addRow(tr("伤害口径"), tr("每次命中 = floor(min(power × 随机 1~5, power_max))；普通弹丸 power_max 固定 5.0，"
-                              "近战/枪械共用，Strength 不影响伤害"));
-    addRow(tr("命中判定"), tr("没有随机命中率：弹丸几何上碰到目标才算命中；targeting=1 时对僵尸有瞄准辅助，"
-                              "判定 |目标角度 − 瞄准角度| ≤ range_cone × 0.5，家具不触发"));
-    addRow(tr("实测对比"), tr("伤害数字会被目标剩余血量截断；单发威力超过 5 后实际每击最多 5 点"));
-    addRow(tr("近战间隔"), tr("冷却与角色属性共同决定，原生下限 0.6 秒（属性按 1 计）；疲劳会拉低实际输出"));
-    addRow(tr("枪械射速"), tr("由 reload 决定，cooldown 只用于近战"));
-    addRow(tr("击杀穿透（引擎层）"), tr("弹丸每帧取最近的存活目标结算：目标 hp > 0 时弹丸销毁，hp ≤ 0 时按 "
-                                        "(1 + random(0..8)/常数 × 射手 def) × shoot_thru > random(0..1) 判定是否继续飞行；"
-                                        "继续飞行时威力不衰减，shoot_thru = 1.0 实测可连穿 3 只 1 血僵尸"));
-    addRow(tr("脚本穿透（continue_pen）"), tr("弹丸 FREE 且预算未用尽时，在旧弹丸位置新建一颗：power/击退/shoot_thru × 0.82、"
-                                             "power_max 回落 5.0、lasthit_id 全新，所以同一目标会被再打一次；"
-                                             "这就是“每次击发命中次数”。原版武器脚本（weapondef.df 的 continue_pen）与本 mod 枪械都用这套"));
-    addRow(tr("脚本改写 power_max"), tr("本 mod 步枪开火时会把首发的 power_max 覆盖为 10（实测单次命中打出 7 点），"
-                                       "穿透新建的弹丸仍回到 5.0；对话框按引擎默认 5.0 折算，这类武器实测会高于显示值"));
-    addRow(tr("弹丸半径"), tr("+0x114 写入弹丸 hitcheck.rad（+0x11C），决定碰撞半径，"
-                              "配合 shoot_thru 决定能否继续穿透到下一个目标；它不是 DF 注册字段"));
-    addRow(tr("远程DPS"), tr("理论上限：全弹丸命中、无距离衰减；射击间隔取 reload，换弹按弹容量均摊；"
-                             "未计入 Perk（RETINA ×1.5、TRACHEA ×0.75、PANCREAS ×0.5 等脚本修正）"));
+    addRow(tr("伤害口径"), tr("每击 = floor(min(power × 随机 1~5, power_max))；Strength 不影响伤害"));
+    addRow(tr("命中判定"), tr("纯几何碰撞，无随机命中率；targeting 对僵尸提供瞄准辅助"));
+    addRow(tr("实测对比"), tr("实际伤害受目标剩余血量截断"));
+    addRow(tr("近战间隔"), tr("冷却与属性共同决定，下限 0.6 秒；疲劳会降低输出"));
+    addRow(tr("枪械射速"), tr("由 reload 决定，cooldown 仅用于近战"));
+    addRow(tr("击杀穿透（引擎层）"), tr("击杀后按 shoot_thru 概率继续飞行，威力不衰减"));
+    addRow(tr("脚本穿透（continue_pen）"),
+           tr("消耗穿透预算生成新弹丸，威力/击退/穿透 ×0.82、power_max 回落 5.0，可再次命中同一目标"));
+    addRow(tr("脚本改写 power_max"), tr("部分脚本会改写首发 power_max，实际伤害可能高于显示值"));
+    addRow(tr("弹丸半径"), tr("+0x114 决定碰撞半径，配合 shoot_thru 影响穿透"));
+    addRow(tr("远程DPS"), tr("全弹丸命中、无距离衰减的理论上限，未计 Perk 修正"));
 
     const QString html = QStringLiteral(
         "<html><body style=\"font-family:Consolas,'Microsoft YaHei';font-size:12px;\">"

@@ -12,16 +12,15 @@ class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class MemoryManager;
-class GameDataReader;
 class DfWordIndex;
 
-// 一个脚本模板（expr 为绑定表达式：' word 或 cyoa{ ' word }）
+// 一个脚本模板（最终直接通过游戏词典查出 xt 并写入实体/角色字段）
 struct ScriptTemplateItem {
     QString name;
-    QString expr;
     QString signature;
     QString doc;
     QString source;
+    bool loaded = false; // 当前游戏词典中是否已有该词（probed=true 时有效）
 };
 
 // 槽位显示名：0=cyoa 1=events 2=action 3=main_events
@@ -40,7 +39,6 @@ public:
                          QWidget *parent = nullptr);
 
     QString selectedWord() const;
-    QString selectedExpr() const;
 
 private:
     void reload();
@@ -62,27 +60,27 @@ struct ScriptTemplateProbeResult {
     bool probed = false;
 };
 
-// 校验并解析选中的脚本词为可绑定表达式：
-// 1. 按定义处命名空间/引用处词表栈/根词表依次验证当前游戏词表中能否找到该词；
-// 2. 若词尚未加载且来源是 deathforth/*.df，会询问用户是否用 $load 临时加载
-//    （会执行文件顶层代码，且脚本词为瞬态，切换区域后可能失效）。
-// 返回空字符串表示用户取消或无法使用（已向用户给出提示）。
-QString resolveScriptExpr(const DfWordIndex *wordIndex,
-                          int slot,
-                          const QString &word,
-                          const QString &initialExpr,
-                          MemoryManager *memMgr,
-                          GameDataReader *gameData,
-                          QWidget *parent);
+// 直接查询当前游戏 DeathForth 词典，把选中的脚本词解析为脚本字 xt。
+// 依次按定义命名空间、该槽位引用处词表栈、其他槽位引用词表栈、cyoa、根词表查找；
+// 不执行任何脚本、不自动 $load 文件；返回 0 表示当前词典里没有可用词条。
+quint32 resolveScriptWordXt(const DfWordIndex *wordIndex,
+                            int slot,
+                            const QString &word,
+                            MemoryManager *memMgr);
 
-// 用 find 探测当前词表，收集指定槽位可用的脚本模板。
-// preferredThingId / preferredThingAddr：优先借用的宿主实体（避免借用拾取物/物品）；
-// 未提供时优先选家具实体。探测期间临时借用宿主 ThingData.amount 接收 find 返回值，结束后还原。
+// 直接查询当前游戏词典，收集指定槽位的脚本模板并标注 loaded；
+// cyoa 槽位同时收录 cyoa:/cyoa-blank:/cyoa-interactee: 定义的入口脚本（含 deck/card-pair 引用的雇佣脚本）。
+// 不执行脚本、不临时生成实体；词典查询不可用（未附加/布局未识别）时 probed=false。
 ScriptTemplateProbeResult probeScriptTemplates(const DfWordIndex *wordIndex,
                                                int slot,
-                                               MemoryManager *memMgr,
-                                               GameDataReader *gameData,
-                                               quint32 preferredThingId = 0,
-                                               quint64 preferredThingAddr = 0);
+                                               MemoryManager *memMgr);
+
+// 先原生查词；若当前词典没有该词，经用户确认后读取该词来源 .df 交给游戏脚本编译器加载，
+// 再原生查词得到 xt。用于测试未加载的脚本（如 OPPmode.df / testregion.df 中的雇佣 cyoa）。
+quint32 resolveScriptWordXtWithLoad(const DfWordIndex *wordIndex,
+                                    int slot,
+                                    const QString &word,
+                                    MemoryManager *memMgr,
+                                    QWidget *parent);
 
 #endif // SCRIPTTEMPLATEPICKER_H

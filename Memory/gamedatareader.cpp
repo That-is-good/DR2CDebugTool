@@ -353,6 +353,7 @@ MapAreaData GameDataReader::readMapArea(qint32 mapid) const
     quint64 addr = m_moduleBase + m_mapLayerMetaBase + static_cast<quint64>(mapid) * MAP_META_SIZE;
 
     m_memMgr->read<quint32>(addr + 0x00, data.resource_id);
+    m_memMgr->read<quint32>(addr + 0x04, data.cell_data);
     m_memMgr->read<qint32>(addr + 0x08, data.width);
     m_memMgr->read<qint32>(addr + 0x0C, data.height);
     m_memMgr->read<qint32>(addr + 0x10, data.tile_width);
@@ -382,6 +383,7 @@ QList<MapAreaData> GameDataReader::readAllMapAreas(qint32 maxMapId) const
         if (batchOk) {
             const quint8 *p = reinterpret_cast<const quint8*>(pool.constData()) + static_cast<qint64>(i) * MAP_META_SIZE;
             memcpy(&data.resource_id, p + 0x00, sizeof(quint32));
+            memcpy(&data.cell_data, p + 0x04, sizeof(quint32));
             memcpy(&data.width, p + 0x08, sizeof(qint32));
             memcpy(&data.height, p + 0x0C, sizeof(qint32));
             memcpy(&data.tile_width, p + 0x10, sizeof(qint32));
@@ -396,6 +398,133 @@ QList<MapAreaData> GameDataReader::readAllMapAreas(qint32 maxMapId) const
         list.append(data);
     }
     return list;
+}
+
+bool GameDataReader::readMapCellGrid(const MapAreaData &meta, QByteArray *grid) const
+{
+    if (!isAttached() || !m_moduleBase || !meta.valid() || meta.cell_data == 0)
+        return false;
+    const qint64 cellCount = static_cast<qint64>(meta.width) * meta.height;
+    if (cellCount <= 0 || cellCount > 60000)
+        return false;
+    const qint64 totalBytes = cellCount * MapTileField::CellSize;
+    if (totalBytes > 16 * 1024 * 1024)
+        return false;
+    grid->resize(static_cast<int>(totalBytes));
+    return m_memMgr->readMemory(meta.cell_data, grid->data(), static_cast<quint64>(totalBytes));
+}
+
+quint64 GameDataReader::readMapObstacleContentHash(const MapAreaData &meta) const
+{
+    QByteArray grid;
+    if (!readMapCellGrid(meta, &grid))
+        return 0;
+    // 只哈希影响障碍物绘制的字段（tileId、货架叠加标记、5 层的 spriteId/层偏移/翻转/旋转），
+    // 避免单元格内与绘制无关的运行期字节变化导致无谓重建。
+    quint64 hash = 1469598103934665603ULL; // FNV-1a 64
+    auto mix = [&hash](quint8 byte) {
+        hash ^= byte;
+        hash *= 1099511628211ULL;
+    };
+    const int cols = meta.width;
+    const int rows = meta.height;
+    const quint8 *base = reinterpret_cast<const quint8*>(grid.constData());
+    for (qint32 y = 0; y < rows; ++y) {
+        for (qint32 x = 0; x < cols; ++x) {
+            const quint8 *cell = base + (static_cast<qint64>(y) * cols + x) * MapTileField::CellSize;
+            mix(cell[MapTileField::Id]);
+            mix(cell[MapTileField::TileShelfOverlay]);
+            for (int layer = 0; layer < MapTileField::LayerCount; ++layer) {
+                const quint8 *lp = cell + MapTileField::LayerBase
+                    + layer * MapTileField::LayerStride;
+                mix(lp[MapTileField::LayerSpriteId]);
+                mix(lp[MapTileField::LayerSpriteId + 1]);
+                mix(lp[MapTileField::LayerOffset]);
+                mix(lp[MapTileField::LayerOffX]);
+                mix(lp[MapTileField::LayerOffY]);
+                mix(lp[MapTileField::LayerFlipX]);
+                mix(lp[MapTileField::LayerRot]);
+            }
+        }
+    }
+    return hash;
+}
+
+QVector<MapObstacleData> GameDataReader::readMapObstacles(const MapAreaData &meta) const
+{
+    QVector<MapObstacleData> result;
+    if (!isAttached() || !m_moduleBase || !meta.valid() || meta.cell_data == 0)
+        return result;
+
+    // 图块定义表里 solid 字段非 0 的类型就是实心障碍（tile_collides 的默认实现）
+    bool solid[MapTileField::DefCount] = {};
+    bool tableValid = false;
+    QByteArray defs(MapTileField::DefCount * MapTileField::DefStride, '\0');
+    if (m_memMgr->readMemory(m_moduleBase + MapTileField::DefTableRva,
+                             defs.data(), static_cast<quint64>(defs.size()))) {
+        const quint8 *p = reinterpret_cast<const quint8*>(defs.constData());
+        for (int i = 0; i < MapTileField::DefCount; ++i) {
+            qint32 v = 0;
+            memcpy(&v, p + i * MapTileField::DefStride + MapTileField::DefSolid, sizeof(v));
+            solid[i] = (v != 0);
+        }
+        // 已知的墙体/可挡人地面/残骸必须为实心，用来确认定义表读取有效
+        tableValid = solid[8] || solid[9] || solid[11];
+    }
+    if (!tableValid) {
+        // 定义表读取异常时退回已知实心图块类型（BLOCK/BLOCK_FLOOR/DEEP_WATER/WRECKAGE/SHELF）
+        solid[8] = solid[9] = solid[10] = solid[11] = solid[12] = true;
+    }
+
+    QByteArray grid;
+    if (!readMapCellGrid(meta, &grid))
+        return result;
+
+    // 障碍绘制层顺序：墙体侧面(2) → 墙顶(3) → 最上层(4)；地面层(0/1)不参与
+    const quint8 *base = reinterpret_cast<const quint8*>(grid.constData());
+    result.reserve(64);
+    for (qint32 y = 0; y < meta.height; ++y) {
+        for (qint32 x = 0; x < meta.width; ++x) {
+            const quint8 *cell = base
+                + (static_cast<qint64>(y) * meta.width + x) * MapTileField::CellSize;
+            const quint8 id = cell[MapTileField::Id];
+            if (id >= MapTileField::DefCount || !solid[id])
+                continue;
+
+            MapObstacleData ob;
+            ob.tileX = x;
+            ob.tileY = y;
+            ob.tileId = id;
+            ob.shelfOverlay = cell[MapTileField::TileShelfOverlay];
+            auto readLayer = [&](int layer) {
+                const quint8 *lp = cell + MapTileField::LayerBase
+                    + layer * MapTileField::LayerStride;
+                quint16 sid = 0;
+                memcpy(&sid, lp + MapTileField::LayerSpriteId, sizeof(sid));
+                if (sid == 0 || sid == 0xFFFF)
+                    return;
+                // 游戏绘制时用的是 spriteid + 层偏移字节，而不是 spriteid 本身
+                const quint32 actual = static_cast<quint32>(sid)
+                    + static_cast<quint32>(lp[MapTileField::LayerOffset]);
+                MapObstacleLayerData &out = ob.layers[ob.layerCount++];
+                out.spriteId = static_cast<quint16>(qMin<quint32>(actual, 0xFFFFu));
+                out.offX = static_cast<qint8>(lp[MapTileField::LayerOffX]);
+                out.offY = static_cast<qint8>(lp[MapTileField::LayerOffY]);
+                out.flipX = lp[MapTileField::LayerFlipX] ? 1 : 0;
+                out.rot = static_cast<qint8>(lp[MapTileField::LayerRot]);
+                out.layer = static_cast<quint8>(layer);
+            };
+            for (int layer = 2; layer <= 4 && ob.layerCount < 3; ++layer)
+                readLayer(layer);
+            // 有些实心图块（如 BLOCK_FLOOR）只有地面层图形，没有上层时回退到地面层
+            if (ob.layerCount == 0) {
+                for (int layer = 0; layer <= 1 && ob.layerCount < 3; ++layer)
+                    readLayer(layer);
+            }
+            result.append(ob);
+        }
+    }
+    return result;
 }
 
 // ==================== 角色 ====================

@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QList>
 #include <QVector>
+#include <QByteArray>
 
 #include "memorymanager.h"
 
@@ -81,6 +82,27 @@ struct WeaponInfo {
     float skillAngleRange = 0.0f;    // +0x1A0
 };
 
+// 地图图块（Tile，步长 0x110）字段偏移。来源为 prog.exe 的 map_coord_tile
+// 与 tile_layer 字段访问函数（word_get_layer_* / tile_collides）。
+namespace MapTileField {
+constexpr int CellSize = 0x110;
+constexpr int Id = 0x00;             // uint8 图块类型 TILE_*
+constexpr int LayerBase = 0x02;      // 第0层起始偏移
+constexpr int LayerStride = 0x0A;    // 每层 10 字节
+constexpr int LayerCount = 5;        // FLOOR/FLOORTOP/WALLSIDE/WALLTOP/FINAL
+constexpr int LayerSpriteId = 0x00;  // int16 全局 spriteid（层内偏移）
+constexpr int LayerOffset = 0x02;    // uint8 帧偏移，实际帧 = spriteid + 该值
+constexpr int LayerOffX = 0x05;      // int8 绘制偏移X（层内偏移）
+constexpr int LayerOffY = 0x06;      // int8 绘制偏移Y（层内偏移）
+constexpr int LayerFlipX = 0x07;     // int8 水平翻转（层内偏移）
+constexpr int LayerRot = 0x08;       // int8 旋转（层内偏移，90° * 值）
+constexpr int TileShelfOverlay = 0x10D; // uint8 货架上层叠加标记
+constexpr int DefTableRva = 0x63FBA0; // 图块定义表（17项，每项0x150字节）
+constexpr int DefStride = 0x150;
+constexpr int DefSolid = 0x118;      // int32 非0表示实心障碍
+constexpr int DefCount = 17;
+}
+
 class GameDataReader : public QObject
 {
     Q_OBJECT
@@ -119,6 +141,10 @@ public:
     // 区域元数据 (MapLayerMeta: 0x46DBC0, 每个0x34, 按mapid索引)
     MapAreaData readMapArea(qint32 mapid) const;
     QList<MapAreaData> readAllMapAreas(qint32 maxMapId) const;
+    // 读取指定区域的实心障碍图块（solid 标记非0的 tile）
+    QVector<MapObstacleData> readMapObstacles(const MapAreaData &meta) const;
+    // 只哈希影响障碍物绘制的单元格字段，用于检测同一 cell_data 地址下的内容变化
+    quint64 readMapObstacleContentHash(const MapAreaData &meta) const;
 
     CharacterData readCharacter(qint32) const;
     QList<CharacterData> readAllCharacters() const;
@@ -144,6 +170,8 @@ signals:
     void dataChanged();
 
 private:
+    bool readMapCellGrid(const MapAreaData &meta, QByteArray *grid) const;
+
     MemoryManager *m_memMgr;
 
     quint64 m_currentMapIdBase = 0;

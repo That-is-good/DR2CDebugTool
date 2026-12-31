@@ -42,6 +42,8 @@ public:
         quint32 nextThingIdRva = 0;
         quint32 cameraMapLayerRva = 0;
         quint32 playerThingArrayRva = 0;
+        quint32 scriptVmRva = 0;
+        quint32 scriptLookupRva = 0;
         quint32 thingStride = 0;
         quint32 characterStride = 0;
         quint32 weaponStride = 0;

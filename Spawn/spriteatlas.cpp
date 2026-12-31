@@ -148,8 +148,9 @@ bool inkMatchesEntry(const QRect &box, const QByteArray &table, quint32 id)
            && qAbs(box.height() - expectedH) <= 1;
 }
 
-// 静态兜底表：文件路径与默认单帧尺寸。
-// baseRva 是“该图集首帧全局编号”变量的默认 RVA；附加后会被运行时扫描结果覆盖。
+// 静态图集表：全部图集的逻辑路径、默认单帧尺寸与首帧全局编号变量 RVA。
+// 既是运行时代码扫描的匹配基准，也是运行时精灵表不可用时的兜底表；
+// 附加后会按文件名用扫描结果覆盖 cell/baseRva（含整格图块 walls/floors）。
 struct SheetSpec {
     const char *title;
     const char *file;
@@ -171,14 +172,53 @@ const SheetSpec kSheetSpecs[] = {
     {QT_TRANSLATE_NOOP("SpriteAtlas", "特殊 96"),     "gfx/items/special96.png",                96, 96, 0x46C8D4u},
     {QT_TRANSLATE_NOOP("SpriteAtlas", "车辆"),        "gfx/cars/dr2c_cars110x96.png",           110, 96, 0x46C898u},
     {QT_TRANSLATE_NOOP("SpriteAtlas", "车辆残骸"),    "gfx/cars/car-wrecks124x96.png",          124, 96, 0x46C894u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 街景"),   "gfx/tiles/street.png",                   16, 16, 0x46C910u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 墙体"),   "gfx/tiles/walls.png",                    16, 16, 0x46C900u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 地板"),   "gfx/tiles/floors.png",                   16, 16, 0x46C8F4u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 门"),     "gfx/tiles/doors.png",                    16, 16, 0x46C8F0u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 货架"),   "gfx/tiles/shelves.png",                  16, 16, 0x46C8ECu},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 建筑"),   "gfx/tiles/buildings.png",                16, 16, 0x46C928u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 城市通用"), "gfx/tiles/city_generic.png",           16, 16, 0x46C920u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 佛罗里达"), "gfx/tiles/city_florida.png",           16, 16, 0x46C91Cu},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 卡罗来纳"), "gfx/tiles/city_carolina.png",          16, 16, 0x46C918u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 住宅"),   "gfx/tiles/houses.png",                   16, 16, 0x46C914u},
+    {QT_TRANSLATE_NOOP("SpriteAtlas", "地图 杂项建筑"), "gfx/tiles/buildings_misc.png",         16, 16, 0x46C924u},
 };
 
-struct ScannedSheet {
+// 静态表项 + 启动代码扫描覆盖结果
+struct SheetSpecInfo {
+    QString title;
     QString file;
     int cellW = 0;
     int cellH = 0;
     quint32 baseRva = 0;
+    bool fromScan = false;
 };
+
+QVector<SheetSpecInfo> mergedSheetSpecs(const QVector<SheetRegistration> &scanned)
+{
+    QVector<SheetSpecInfo> list;
+    list.reserve(static_cast<int>(sizeof(kSheetSpecs) / sizeof(kSheetSpecs[0])));
+    for (const SheetSpec &spec : kSheetSpecs) {
+        SheetSpecInfo info;
+        info.title = QCoreApplication::translate("SpriteAtlas", spec.title);
+        info.file = QString::fromUtf8(spec.file);
+        info.cellW = spec.cellW;
+        info.cellH = spec.cellH;
+        info.baseRva = spec.baseRva;
+        for (const SheetRegistration &reg : scanned) {
+            if (QString::compare(reg.file, info.file, Qt::CaseInsensitive) == 0) {
+                info.cellW = reg.cellW;
+                info.cellH = reg.cellH;
+                info.baseRva = reg.baseRva;
+                info.fromScan = true;
+                break;
+            }
+        }
+        list.append(info);
+    }
+    return list;
+}
 
 quint32 readU32(const QByteArray &buffer, int offset)
 {
@@ -197,9 +237,9 @@ quint32 readU32(const QByteArray &buffer, int offset)
 //   call <LoadImage>
 //   ...  mov dword [esp+0Ch], <高>; mov dword [esp+8], <宽> ...
 //   call <RegisterSheet>
-QVector<ScannedSheet> scanSheetTable(MemoryManager *mem, const QByteArray &code)
+QVector<SheetRegistration> scanSheetTable(MemoryManager *mem, const QByteArray &code)
 {
-    QVector<ScannedSheet> result;
+    QVector<SheetRegistration> result;
     const quint64 imageBase = mem->moduleBaseAddress();
     const auto *p = reinterpret_cast<const quint8 *>(code.constData());
     const int size = static_cast<int>(code.size());
@@ -217,7 +257,7 @@ QVector<ScannedSheet> scanSheetTable(MemoryManager *mem, const QByteArray &code)
         if (!path.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
             continue;
 
-        ScannedSheet sheet;
+        SheetRegistration sheet;
         sheet.file = path;
 
         // base 全局：紧跟在路径写入后的 A3 imm32
@@ -264,6 +304,54 @@ QVector<ScannedSheet> scanSheetTable(MemoryManager *mem, const QByteArray &code)
     return result;
 }
 
+// 枚举游戏 gfx 与 mods 下的 PNG（mod 可能新建子目录追加）。
+// 不整目录递归：否则会把 debug_version 这类嵌套的游戏副本也当成候选，
+// 同图同尺寸时按路径排序会先命中副本，看起来像“原版读到了 debug_version”。
+QVector<PngFile> collectPngFiles(const QString &gameDirPath)
+{
+    QVector<PngFile> files;
+    const QDir gameDir(gameDirPath);
+    for (const char *sub : {"gfx", "mods"}) {
+        const QString root = gameDir.filePath(QString::fromLatin1(sub));
+        if (!QFileInfo(root).isDir())
+            continue;
+        QDirIterator it(root, QStringList() << QStringLiteral("*.png"), QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext() && files.size() < 20000) {
+            const QString path = it.next();
+            const QSize size = QImageReader(path).size();
+            if (size.isEmpty())
+                continue;
+            PngFile file;
+            file.path = path;
+            file.rel = gameDir.relativeFilePath(path);
+            file.width = size.width();
+            file.height = size.height();
+            files.append(file);
+        }
+    }
+    std::sort(files.begin(), files.end(), [](const PngFile &a, const PngFile &b) {
+        return a.rel < b.rel;
+    });
+    return files;
+}
+
+// 逻辑图集路径 → 当前磁盘上的实际 PNG。
+// mod 用 <前缀>/<逻辑路径> 覆盖原版（如 mods/<id>/assets/dr2c/gfx/...），优先取 mod 文件；
+// 多个 mod 同时覆盖时无法从游戏外判断加载优先级，按相对路径序取第一个。
+const PngFile *resolveSheetPng(const QVector<PngFile> &files, const QString &logical)
+{
+    const QString suffix = QLatin1Char('/') + logical;
+    const PngFile *base = nullptr;
+    for (const PngFile &file : files) {
+        if (file.rel.compare(logical, Qt::CaseInsensitive) == 0)
+            base = &file;
+        else if (file.rel.endsWith(suffix, Qt::CaseInsensitive))
+            return &file;
+    }
+    return base;
+}
+
 } // namespace
 
 SpriteAtlas::SpriteAtlas(MemoryManager *memMgr)
@@ -271,7 +359,7 @@ SpriteAtlas::SpriteAtlas(MemoryManager *memMgr)
 {
 }
 
-bool SpriteAtlas::buildRuntimeSheets()
+bool SpriteAtlas::buildRuntimeSheets(const QVector<SheetRegistration> &scanned)
 {
     const quint64 base = m_memMgr ? m_memMgr->moduleBaseAddress() : 0;
     if (!base || m_gameDir.isEmpty())
@@ -297,20 +385,27 @@ bool SpriteAtlas::buildRuntimeSheets()
     if (table.size() < kSpriteEntrySize * 2)
         return false;
 
-    // 1. 按单元格尺寸把连续 id 切成段，一段对应一张源图集
+    // 1. 把表项按“连续 id + 相同单元格尺寸”切成段。
+    //    cell>0 的段是一张按格裁剪的图集，交给后面的 PNG 包围盒校验匹配；
+    //    cell=0 的段是整格图块（walls/floors 走加载器 flags bit7 的 0x401A50 分支，不写
+    //    cell 字段），没有包围盒信息，必须单独成段（cellW/cellH 记为 0），用统一图集表里的
+    //    base 全局与 PNG 实际帧数还原；否则会被并进相邻 16x16 段交给顺序匹配，
+    //    被误认成别的 PNG（整片墙画成噪点）。
     QVector<SpriteRange> ranges;
     for (int offset = 0; offset + kSpriteEntrySize <= table.size(); offset += kSpriteEntrySize) {
         const quint32 id = static_cast<quint32>(offset / kSpriteEntrySize);
         const int cellW = readU16(table, offset + 0x0C);
         const int cellH = readU16(table, offset + 0x0E);
-        if (cellW <= 0 || cellH <= 0)
-            continue;
-        if (ranges.isEmpty() || ranges.last().cellW != cellW || ranges.last().cellH != cellH) {
+        const bool wholeTile = (cellW <= 0 || cellH <= 0);
+        const int segW = wholeTile ? 0 : cellW;
+        const int segH = wholeTile ? 0 : cellH;
+        if (ranges.isEmpty() || ranges.last().lastId + 1 != id
+            || ranges.last().cellW != segW || ranges.last().cellH != segH) {
             SpriteRange range;
             range.firstId = id;
             range.lastId = id;
-            range.cellW = cellW;
-            range.cellH = cellH;
+            range.cellW = segW;
+            range.cellH = segH;
             ranges.append(range);
         } else {
             ranges.last().lastId = id;
@@ -319,53 +414,126 @@ bool SpriteAtlas::buildRuntimeSheets()
     if (ranges.isEmpty())
         return false;
 
-    // 2. 只枚举游戏自己的 gfx 与 mods 下的 PNG（mod 可能新建子目录追加）。
-    //    不整目录递归：否则会把 debug_version 这类嵌套的游戏副本也当成候选，
-    //    同图同尺寸时按路径排序会先命中副本，看起来像“原版读到了 debug_version”。
-    QVector<PngFile> files;
-    const QDir gameDir(m_gameDir);
-    for (const char *sub : {"gfx", "mods"}) {
-        const QString root = gameDir.filePath(QString::fromLatin1(sub));
-        if (!QFileInfo(root).isDir())
-            continue;
-        QDirIterator it(root, QStringList() << QStringLiteral("*.png"), QDir::Files,
-                        QDirIterator::Subdirectories);
-        while (it.hasNext() && files.size() < 20000) {
-            const QString path = it.next();
-            const QSize size = QImageReader(path).size();
-            if (size.isEmpty())
-                continue;
-            PngFile file;
-            file.path = path;
-            file.rel = gameDir.relativeFilePath(path);
-            file.width = size.width();
-            file.height = size.height();
-            files.append(file);
-        }
-    }
+    // 2. 只枚举游戏自己的 gfx 与 mods 下的 PNG（mod 可能新建子目录追加）
+    const QVector<PngFile> files = collectPngFiles(m_gameDir);
     if (files.isEmpty())
         return false;
 
     // 3. 逐文件顺序对齐：精灵 id 按图集加载顺序连续分配，每张 PNG 占一段连续 id。
     //    从段首开始试所有“宽高整除且帧数不越界”的未使用 PNG，取校验分最高者，
     //    采纳后按帧数推进；找不到就把游标后移一位（该 id 可能来自单独注册的精灵）。
-    std::sort(files.begin(), files.end(), [](const PngFile &a, const PngFile &b) {
-        return a.rel < b.rel;
-    });
 
+    const bool wantReport = m_buildReport;
     QHash<QString, QVector<QRect>> inkCache;
     QSet<QString> usedFiles;
     int matchedFiles = 0;
     int skippedIds = 0;
     int skippedRanges = 0;
-    QString report = QStringLiteral("== 运行时精灵表还原 ==\n"
-                                    "精灵总数: %1，id 段数: %2，gfx/mods 下 PNG: %3\n\n")
-                         .arg(spriteCount)
-                         .arg(ranges.size())
-                         .arg(files.size());
+    QString report;
+    if (wantReport) {
+        report = QStringLiteral("== 运行时精灵表还原 ==\n"
+                                "精灵总数: %1，id 段数: %2，gfx/mods 下 PNG: %3\n\n")
+                     .arg(spriteCount)
+                     .arg(ranges.size())
+                     .arg(files.size());
+    }
     QStringList partialNotes;
 
+    // 整格图块段（cell=0）的还原依据：统一图集表（静态 + 扫描覆盖）给出每张图集的
+    // base 全局 RVA 与单帧尺寸，运行时读首帧 id、按实际 PNG 尺寸算帧数。
+    // PNG 路径走与按格图集相同的解析：优先 mod 覆盖文件。
+    struct WholeTileSheet {
+        quint32 baseId = 0;
+        int cellW = 0;
+        int cellH = 0;
+        int frames = 0;
+        PngFile png;
+    };
+    QVector<WholeTileSheet> wholeTiles;
+    for (const SheetSpecInfo &spec : mergedSheetSpecs(scanned)) {
+        quint32 baseId = 0;
+        if (!m_memMgr->read<quint32>(base + spec.baseRva, baseId) || baseId == 0)
+            continue;
+        const PngFile *png = resolveSheetPng(files, spec.file);
+        if (!png || spec.cellW <= 0 || spec.cellH <= 0)
+            continue;
+        const int cols = png->width / spec.cellW;
+        const int rows = png->height / spec.cellH;
+        if (cols <= 0 || rows <= 0)
+            continue;
+        WholeTileSheet tile;
+        tile.baseId = baseId;
+        tile.cellW = spec.cellW;
+        tile.cellH = spec.cellH;
+        tile.frames = cols * rows;
+        tile.png = *png;
+        wholeTiles.append(tile);
+    }
+    std::sort(wholeTiles.begin(), wholeTiles.end(),
+              [](const WholeTileSheet &a, const WholeTileSheet &b) {
+                  return a.baseId < b.baseId;
+              });
+
+    // 整格图块段（walls/floors 等）：按 baseId 依次还原，帧数来自 PNG 实际尺寸
     for (const SpriteRange &range : ranges) {
+        if (range.cellW > 0 && range.cellH > 0)
+            continue;
+        quint32 cursor = range.firstId;
+        int rangeMatched = 0;
+        int rangeSkipped = 0;
+        for (const WholeTileSheet &tile : wholeTiles) {
+            if (tile.baseId < range.firstId || tile.baseId > range.lastId)
+                continue;
+            if (tile.baseId < cursor)
+                continue; // 与前一张重叠：PNG 帧数与游戏实际注册不符，放弃该张
+            if (tile.baseId > cursor) {
+                rangeSkipped += static_cast<int>(tile.baseId - cursor);
+                cursor = tile.baseId;
+            }
+            const quint32 remaining = range.lastId - tile.baseId + 1;
+            if (static_cast<quint32>(tile.frames) > remaining)
+                continue; // 帧数越界：PNG 尺寸与注册不符，跳过（剩余 id 计入未对齐）
+            SpriteSheet sheet;
+            sheet.title = tile.png.rel;
+            sheet.file = tile.png.rel;
+            sheet.path = tile.png.path;
+            sheet.cellW = tile.cellW;
+            sheet.cellH = tile.cellH;
+            sheet.baseId = tile.baseId;
+            sheet.frames = tile.frames;
+            m_sheets.append(sheet);
+            usedFiles.insert(tile.png.path);
+            if (wantReport) {
+                report += QStringLiteral("id %1..%2 整格图块（%3x%4，%5 帧）→ %6\n")
+                              .arg(tile.baseId)
+                              .arg(tile.baseId + static_cast<quint32>(tile.frames) - 1)
+                              .arg(tile.cellW)
+                              .arg(tile.cellH)
+                              .arg(tile.frames)
+                              .arg(tile.png.rel);
+            }
+            cursor += static_cast<quint32>(tile.frames);
+            ++rangeMatched;
+            ++matchedFiles;
+        }
+        if (cursor <= range.lastId)
+            rangeSkipped += static_cast<int>(range.lastId - cursor + 1);
+        if (rangeSkipped > 0) {
+            skippedIds += rangeSkipped;
+            ++skippedRanges;
+            if (rangeMatched > 0)
+                partialNotes.append(QStringLiteral("id %1..%2 整格图块：另跳过 %3 个 id（已匹配 %4 个文件）")
+                                        .arg(range.firstId)
+                                        .arg(range.lastId)
+                                        .arg(rangeSkipped)
+                                        .arg(rangeMatched));
+        }
+    }
+
+    // 按格裁剪段：用 PNG 单元格的 alpha 包围盒与表项比对
+    for (const SpriteRange &range : ranges) {
+        if (range.cellW <= 0 || range.cellH <= 0)
+            continue;
         quint32 cursor = range.firstId;
         int rangeMatched = 0;
         int rangeSkipped = 0;
@@ -468,15 +636,17 @@ bool SpriteAtlas::buildRuntimeSheets()
                 sheet.frames = static_cast<int>(frameCountOf(bestIndex));
                 m_sheets.append(sheet);
                 usedFiles.insert(file.path);
-                report += QStringLiteral("id %1..%2 单元格 %3x%4（%5 帧）→ %6  校验 %7%（位置 %8）\n")
-                              .arg(cursor)
-                              .arg(cursor + static_cast<quint32>(sheet.frames) - 1)
-                              .arg(range.cellW)
-                              .arg(range.cellH)
-                              .arg(sheet.frames)
-                              .arg(file.rel)
-                              .arg(bestScore)
-                              .arg(bestPosition);
+                if (wantReport) {
+                    report += QStringLiteral("id %1..%2 单元格 %3x%4（%5 帧）→ %6  校验 %7%（位置 %8）\n")
+                                  .arg(cursor)
+                                  .arg(cursor + static_cast<quint32>(sheet.frames) - 1)
+                                  .arg(range.cellW)
+                                  .arg(range.cellH)
+                                  .arg(sheet.frames)
+                                  .arg(file.rel)
+                                  .arg(bestScore)
+                                  .arg(bestPosition);
+                }
                 cursor += static_cast<quint32>(sheet.frames);
                 ++rangeMatched;
                 ++matchedFiles;
@@ -500,63 +670,72 @@ bool SpriteAtlas::buildRuntimeSheets()
         }
     }
 
-    if (!partialNotes.isEmpty())
-        report += QStringLiteral("\n-- 段内未对齐 --\n%1\n").arg(partialNotes.join(QLatin1Char('\n')));
-    report += QStringLiteral("\n匹配文件 %1 个；未对齐 %2 个 id 段内共 %3 个 id（多为字体与单独注册的精灵）\n")
-                  .arg(matchedFiles)
-                  .arg(skippedRanges)
-                  .arg(skippedIds);
+    if (wantReport) {
+        if (!partialNotes.isEmpty())
+            report += QStringLiteral("\n-- 段内未对齐 --\n%1\n").arg(partialNotes.join(QLatin1Char('\n')));
+        report += QStringLiteral("\n匹配文件 %1 个；未对齐 %2 个 id 段内共 %3 个 id（多为字体与单独注册的精灵）\n")
+                      .arg(matchedFiles)
+                      .arg(skippedRanges)
+                      .arg(skippedIds);
 
-    // 诊断：静态锚点、每段首尾表项（未知字段）、PNG 尺寸清单。
-    // 用于确定表项里是否带“图集序号”，以及 id 与文件的真实对应关系。
-    QString diag = QStringLiteral("\n-- 静态图集锚点 --\n");
-    for (const SheetSpec &spec : kSheetSpecs) {
-        quint32 anchor = 0;
-        if (m_memMgr->read<quint32>(base + spec.baseRva, anchor)) {
-            diag += QStringLiteral("%1  baseId=%2  单元格=%3x%4\n")
-                        .arg(QString::fromUtf8(spec.file))
-                        .arg(anchor)
-                        .arg(spec.cellW)
-                        .arg(spec.cellH);
-        }
-    }
-    diag += QStringLiteral("\n-- 每段首尾表项（未知字段按 u16 解码）--\n");
-    for (const SpriteRange &range : ranges) {
-        for (int which = 0; which < 2; ++which) {
-            if (which == 1 && range.lastId == range.firstId)
-                continue;
-            const quint32 id = which == 0 ? range.firstId : range.lastId;
-            const int offset = static_cast<int>(id) * kSpriteEntrySize;
-            QString extra;
-            for (int field = 0x10; field <= 0x1A; field += 2) {
-                extra += QStringLiteral(" +%1=%2")
-                             .arg(field, 2, 16, QLatin1Char('0'))
-                             .arg(readU16(table, offset + field));
+        // 诊断：静态锚点、每段首尾表项（未知字段）、PNG 尺寸清单。
+        // 用于确定表项里是否带“图集序号”，以及 id 与文件的真实对应关系。
+        QString diag = QStringLiteral("\n-- 静态图集锚点 --\n");
+        for (const SheetSpec &spec : kSheetSpecs) {
+            quint32 anchor = 0;
+            if (m_memMgr->read<quint32>(base + spec.baseRva, anchor)) {
+                diag += QStringLiteral("%1  baseId=%2  单元格=%3x%4\n")
+                            .arg(QString::fromUtf8(spec.file))
+                            .arg(anchor)
+                            .arg(spec.cellW)
+                            .arg(spec.cellH);
             }
-            extra += QStringLiteral(" +1e=%1").arg(readU16(table, offset + 0x1E));
-            diag += QStringLiteral("id %1: x=%2 y=%3 w=%4 h=%5 bbox=%6,%7 cell=%8x%9 |%10\n")
-                        .arg(id)
-                        .arg(readU16(table, offset + 0x00))
-                        .arg(readU16(table, offset + 0x02))
-                        .arg(readU16(table, offset + 0x04))
-                        .arg(readU16(table, offset + 0x06))
-                        .arg(readU16(table, offset + 0x08))
-                        .arg(readU16(table, offset + 0x0A))
-                        .arg(readU16(table, offset + 0x0C))
-                        .arg(readU16(table, offset + 0x0E))
-                        .arg(extra);
         }
-    }
-    diag += QStringLiteral("\n-- PNG 文件（相对路径 宽x高）--\n");
-    for (const PngFile &file : files) {
-        diag += QStringLiteral("%1  %2x%3\n")
-                    .arg(file.rel)
-                    .arg(file.width)
-                    .arg(file.height);
+        diag += QStringLiteral("\n-- 每段首尾表项（未知字段按 u16 解码）--\n");
+        for (const SpriteRange &range : ranges) {
+            for (int which = 0; which < 2; ++which) {
+                if (which == 1 && range.lastId == range.firstId)
+                    continue;
+                const quint32 id = which == 0 ? range.firstId : range.lastId;
+                const int offset = static_cast<int>(id) * kSpriteEntrySize;
+                QString extra;
+                for (int field = 0x10; field <= 0x1A; field += 2) {
+                    extra += QStringLiteral(" +%1=%2")
+                                 .arg(field, 2, 16, QLatin1Char('0'))
+                                 .arg(readU16(table, offset + field));
+                }
+                extra += QStringLiteral(" +1e=%1").arg(readU16(table, offset + 0x1E));
+                diag += QStringLiteral("id %1: x=%2 y=%3 w=%4 h=%5 bbox=%6,%7 cell=%8x%9 |%10\n")
+                            .arg(id)
+                            .arg(readU16(table, offset + 0x00))
+                            .arg(readU16(table, offset + 0x02))
+                            .arg(readU16(table, offset + 0x04))
+                            .arg(readU16(table, offset + 0x06))
+                            .arg(readU16(table, offset + 0x08))
+                            .arg(readU16(table, offset + 0x0A))
+                            .arg(readU16(table, offset + 0x0C))
+                            .arg(readU16(table, offset + 0x0E))
+                            .arg(extra);
+            }
+        }
+        diag += QStringLiteral("\n-- PNG 文件（相对路径 宽x高）--\n");
+        for (const PngFile &file : files) {
+            diag += QStringLiteral("%1  %2x%3\n")
+                        .arg(file.rel)
+                        .arg(file.width)
+                        .arg(file.height);
+        }
+        report += diag;
+        m_sheetReport = report;
     }
 
-    report += diag;
-    m_sheetReport = report;
+    // m_sheets 按 baseId 升序（locate 二分查找的前提）：整格段与按格段分别处理完后统一排序
+    std::sort(m_sheets.begin(), m_sheets.end(),
+              [](const SpriteSheet &a, const SpriteSheet &b) {
+                  if (a.baseId != b.baseId)
+                      return a.baseId < b.baseId;
+                  return a.file < b.file;
+              });
     return matchedFiles > 0;
 }
 
@@ -584,8 +763,14 @@ bool SpriteAtlas::refresh()
         return false;
     }
 
-    // 首选：运行时精灵表 → 连续 id 段 → gfx/mods 下 PNG（mod 追加的图集同样适用）
-    if (buildRuntimeSheets() && !m_sheets.isEmpty()) {
+    // 启动注册代码扫描一次：运行时还原（整格图块的 base 全局/单帧尺寸）与静态兜底共用
+    QVector<SheetRegistration> scanned;
+    const QByteArray code = m_memMgr->readCodeSection();
+    if (!code.isEmpty())
+        scanned = scanSheetTable(m_memMgr, code);
+
+    // 首选：运行时精灵表 → 连续 id 段 → gfx/mods 下 PNG（mod 追加/覆盖的图集同样适用）
+    if (buildRuntimeSheets(scanned) && !m_sheets.isEmpty()) {
         m_scannedSheets = static_cast<int>(m_sheets.size());
         m_ready = true;
         return true;
@@ -593,31 +778,17 @@ bool SpriteAtlas::refresh()
 
     // 回退：静态表 + 启动代码扫描（运行时表不可用时仍能显示常见图集）
     m_sheets.clear();
-    for (const SheetSpec &spec : kSheetSpecs) {
+    const QVector<PngFile> files = collectPngFiles(m_gameDir);
+    for (const SheetSpecInfo &info : mergedSheetSpecs(scanned)) {
         SpriteSheet sheet;
-        sheet.title = QCoreApplication::translate("SpriteAtlas", spec.title);
-        sheet.file = QString::fromUtf8(spec.file);
-        sheet.cellW = spec.cellW;
-        sheet.cellH = spec.cellH;
-        sheet.baseRva = spec.baseRva;
+        sheet.title = info.title;
+        sheet.file = info.file;
+        sheet.cellW = info.cellW;
+        sheet.cellH = info.cellH;
+        sheet.baseRva = info.baseRva;
+        if (info.fromScan)
+            ++m_scannedSheets;
         m_sheets.append(sheet);
-    }
-
-    // 运行时扫描：按文件名覆盖静态表中的 RVA 与单帧尺寸，游戏版本更新后仍可用
-    const QByteArray code = m_memMgr->readCodeSection();
-    if (!code.isEmpty()) {
-        const QVector<ScannedSheet> found = scanSheetTable(m_memMgr, code);
-        for (SpriteSheet &sheet : m_sheets) {
-            for (const ScannedSheet &scanned : found) {
-                if (QString::compare(scanned.file, sheet.file, Qt::CaseInsensitive) == 0) {
-                    sheet.cellW = scanned.cellW;
-                    sheet.cellH = scanned.cellH;
-                    sheet.baseRva = scanned.baseRva;
-                    ++m_scannedSheets;
-                    break;
-                }
-            }
-        }
     }
 
     const quint64 moduleBase = m_memMgr->moduleBaseAddress();
@@ -627,7 +798,9 @@ bool SpriteAtlas::refresh()
         if (moduleBase && m_memMgr->read<quint32>(moduleBase + sheet.baseRva, baseId))
             sheet.baseId = baseId;
 
-        const QString path = m_gameDir + QLatin1Char('/') + sheet.file;
+        // 与运行时路径一致：优先 mod 覆盖文件，否则回退原版路径
+        const PngFile *png = resolveSheetPng(files, sheet.file);
+        const QString path = png ? png->path : m_gameDir + QLatin1Char('/') + sheet.file;
         if (!QFileInfo::exists(path))
             continue;
         sheet.image = QImage(path);
@@ -639,25 +812,53 @@ bool SpriteAtlas::refresh()
         m_error = QCoreApplication::translate("SpriteAtlas", "未找到精灵图集（请确认已附加游戏且游戏目录正确）");
         return false;
     }
+    // locate 二分查找要求按 baseId 升序
+    std::sort(m_sheets.begin(), m_sheets.end(),
+              [](const SpriteSheet &a, const SpriteSheet &b) {
+                  if (a.baseId != b.baseId)
+                      return a.baseId < b.baseId;
+                  return a.file < b.file;
+              });
     m_ready = true;
     return true;
 }
 
 bool SpriteAtlas::locate(quint32 spriteId, int *sheetIndex, int *frameIndex) const
 {
-    for (int i = 0; i < m_sheets.size(); ++i) {
+    // m_sheets 按 baseId 升序（运行时还原与静态兜底构建后都保证有序），
+    // 二分找最后一个 baseId <= spriteId 的段；各段 id 区间互不重叠。
+    int lo = 0;
+    int hi = m_sheets.size() - 1;
+    int candidate = -1;
+    while (lo <= hi) {
+        const int mid = lo + (hi - lo) / 2;
+        if (m_sheets.at(mid).baseId <= spriteId) {
+            candidate = mid;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if (candidate < 0)
+        return false;
+
+    // 静态兜底在 baseId 未读到时会出现多个 baseId=0 的表项，需向左检查同起始号段
+    const quint32 candidateBase = m_sheets.at(candidate).baseId;
+    for (int i = candidate; i >= 0; --i) {
         const SpriteSheet &sheet = m_sheets.at(i);
+        if (i < candidate && sheet.baseId != candidateBase)
+            break;
         if (!sheet.loaded() || spriteId < sheet.baseId)
             continue;
         // 静态表在 baseId 未读到时不能参与定位；运行时段的 baseId 可以是 0
         if (sheet.baseId == 0 && sheet.path.isEmpty())
             continue;
         const int frame = static_cast<int>(spriteId - sheet.baseId);
-        if (frame < sheet.frameCount()) {
-            if (sheetIndex) *sheetIndex = i;
-            if (frameIndex) *frameIndex = frame;
-            return true;
-        }
+        if (frame >= sheet.frameCount())
+            continue;
+        if (sheetIndex) *sheetIndex = i;
+        if (frameIndex) *frameIndex = frame;
+        return true;
     }
     return false;
 }
@@ -707,9 +908,10 @@ QPixmap SpriteAtlas::pixmap(quint32 spriteId, int boxSize) const
     if (!locate(spriteId, &sheetIndex, &frameIndex))
         return QPixmap();
 
-    const quint64 key = (static_cast<quint64>(sheetIndex) << 40)
-                        | (static_cast<quint64>(spriteId) << 8)
-                        | static_cast<quint64>(boxSize & 0xFF);
+    // 打包键：图集序号(16 位) | 精灵 id(32 位) | 显示尺寸(16 位)，避免 boxSize 截断撞键
+    const quint64 key = (static_cast<quint64>(sheetIndex & 0xFFFF) << 48)
+                        | (static_cast<quint64>(spriteId) << 16)
+                        | static_cast<quint64>(qBound(0, boxSize, 0xFFFF));
     auto it = m_cache.constFind(key);
     if (it != m_cache.constEnd())
         return it.value();
@@ -761,6 +963,32 @@ QImage SpriteAtlas::spriteImage(quint32 spriteId) const
     if (sheet.image.isNull())
         return QImage();
     return frameImage(sheet, frameIndex);
+}
+
+// 地图图块/障碍物取图入口：游戏图层按全局 spriteid 使用完整单元格（不裁透明边距），
+// 整格图块（walls/floors）与按格图集都走统一的运行时还原结果。
+QImage SpriteAtlas::cellImage(quint32 spriteId, QString *sheetFile) const
+{
+    int sheetIndex = -1;
+    int frameIndex = -1;
+    if (!locate(spriteId, &sheetIndex, &frameIndex))
+        return QImage();
+    loadSheetImage(sheetIndex);
+    const SpriteSheet &sheet = m_sheets.at(sheetIndex);
+    if (sheet.image.isNull() || sheet.cellW <= 0 || sheet.cellH <= 0)
+        return QImage();
+    const int cols = sheet.image.width() / sheet.cellW;
+    const int rows = sheet.image.height() / sheet.cellH;
+    if (cols <= 0 || rows <= 0)
+        return QImage();
+    const int col = frameIndex % cols;
+    const int row = frameIndex / cols;
+    if (row >= rows)
+        return QImage();
+    if (sheetFile)
+        *sheetFile = sheet.file.isEmpty() ? sheet.path : sheet.file;
+    return sheet.image.copy(col * sheet.cellW, row * sheet.cellH,
+                            sheet.cellW, sheet.cellH);
 }
 
 QString SpriteAtlas::describe(quint32 spriteId) const

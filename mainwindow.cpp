@@ -11,8 +11,6 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QVBoxLayout>
-#include <QElapsedTimer>
-#include <QThread>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QTextStream>
@@ -81,20 +79,22 @@ MainWindow::~MainWindow()
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    // 控制台输入框：↑↓ 历史、Tab 补全
+    // 控制台输入框：↑↓ 历史、Tab 补全（带修饰键时保留默认行为，避免 Shift+Tab 等误触发）
     if (watched == ui->cmdplainTextEdit && event->type() == QEvent::KeyPress) {
         QKeyEvent *ke = static_cast<QKeyEvent *>(event);
-        if (ke->key() == Qt::Key_Up) {
-            consoleHistoryStep(-1);
-            return true;
-        }
-        if (ke->key() == Qt::Key_Down) {
-            consoleHistoryStep(1);
-            return true;
-        }
-        if (ke->key() == Qt::Key_Tab) {
-            consoleComplete();
-            return true;
+        if (ke->modifiers() == Qt::NoModifier) {
+            if (ke->key() == Qt::Key_Up) {
+                consoleHistoryStep(-1);
+                return true;
+            }
+            if (ke->key() == Qt::Key_Down) {
+                consoleHistoryStep(1);
+                return true;
+            }
+            if (ke->key() == Qt::Key_Tab) {
+                consoleComplete();
+                return true;
+            }
         }
     }
 
@@ -328,6 +328,9 @@ void MainWindow::setupConnections()
 
     connect(ui->entityAreacomboBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onEntityAreaFilterChanged);
+    connect(ui->showObstaclesCheckBox, &QCheckBox::toggled, this, [this](bool) {
+        refreshEntityView();
+    });
     connect(ui->entitygraphicsView, &QGraphicsView::customContextMenuRequested,
             this, &MainWindow::onEntityMenu);
 
@@ -335,9 +338,14 @@ void MainWindow::setupConnections()
     connect(ui->resizeScreenMode, &QRadioButton::toggled, this, &MainWindow::onEntityModeChanged);
     connect(ui->moveScreenMode, &QRadioButton::toggled, this, &MainWindow::onEntityModeChanged);
 
-    connect(ui->missionResourcetableView, &QTableView::clicked, this, [this](const QModelIndex &) {
-        if (!m_updatingUI) onMissionChanged();
-    });
+    // 全局资源表格编辑提交后才写回游戏；只监听 clicked 会在编辑前触发，编辑后的值没有写入，
+    // 下一次定时刷新又会用旧值覆盖表格，表现为“修改后会被还原”。
+    connect(static_cast<QStandardItemModel*>(ui->missionResourcetableView->model()),
+            &QStandardItemModel::dataChanged, this,
+            [this](const QModelIndex &topLeft, const QModelIndex &, const QList<int> &) {
+                if (!m_updatingUI && topLeft.column() == 1)
+                    onMissionChanged();
+            });
 
     connect(ui->cmdplainTextEdit, &QLineEdit::returnPressed, this, &MainWindow::onCmdSend);
     ui->cmdplainTextEdit->installEventFilter(this);
@@ -359,6 +367,7 @@ void MainWindow::setupConnections()
             statusBar()->showMessage(m_memMgr->gameLayout().warning, 10000);
         }
         m_spriteAtlas->setGameDirectory(m_memMgr->gameDirectory());
+        m_spriteAtlas->setBuildSheetReport(setting->GetSaveSheetReport());
         if (!m_spriteAtlas->refresh()) {
             statusBar()->showMessage(m_spriteAtlas->lastError(), 8000);
         } else if (m_memMgr->gameLayout().warning.isEmpty()) {
@@ -368,6 +377,8 @@ void MainWindow::setupConnections()
         // 图集内容变了，物体图标缓存作废，强制重新取精灵图
         m_thingImageAddrCache.fill(0);
         m_thingImageSpriteCache.fill(0xFFFF);
+        m_obstacleSignature.clear();
+        m_obstacleContentSignature.clear();
         // 图集还原报告：排查 mod 图集匹配时可在设置里打开，默认不写文件
         if (setting->GetSaveSheetReport()) {
             const QString sheetReport = m_spriteAtlas->sheetReport();
@@ -408,6 +419,10 @@ void MainWindow::setupConnections()
         consoleAppend(tr("已分离游戏，控制台命令不可用。"));
         if (m_overlay)
             m_overlay->setActive(false);
+        if (m_obstacleGroup)
+            m_obstacleGroup->setVisible(false);
+        m_obstacleSignature.clear();
+        m_obstacleContentSignature.clear();
     });
     connect(m_memMgr, &MemoryManager::attachError, this, [this](const QString &err) {
         statusBar()->showMessage(tr("错误: ") + err);
@@ -424,6 +439,17 @@ void MainWindow::setupEntityView()
     m_zombiePixmap.load(iconsPath + "/Zombie.png");
     m_projectilePixmap.load(iconsPath + "/Projectile.png");
     m_leaderPixmap.load(iconsPath + "/leader.png");
+
+    // 实体面板的障碍物/地图图块按 16px 格子显示：物品、投掷物图标缩到 16px 基准，
+    // 僵尸图标按 24px 角色基准缩放；玩家图标本身就是 24x24，与游戏角色尺寸一致。
+    auto scaleIconToBox = [](const QPixmap &pixmap, int box) {
+        if (pixmap.isNull() || (pixmap.width() <= box && pixmap.height() <= box))
+            return pixmap;
+        return pixmap.scaled(box, box, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    };
+    m_itemPixmap = scaleIconToBox(m_itemPixmap, 16);
+    m_projectilePixmap = scaleIconToBox(m_projectilePixmap, 16);
+    m_zombiePixmap = scaleIconToBox(m_zombiePixmap, 24);
 
     const QStringList imageFilters = {"*.png", "*.jpg", "*.jpeg", "*.bmp"};
     auto loadPixmapDirectory = [&imageFilters](const QString &path) {
@@ -796,24 +822,17 @@ void MainWindow::onSlotCountChanged(int count)
     });
 }
 
-// 修改当前人类角色的 main_events：从 .df 脚本模板挑选词，用游戏解释器绑定到角色
+// 修改当前人类角色的 main_events：从 .df 脚本模板挑选词，直接查游戏词典得 xt 并写入角色字段
 void MainWindow::onCharacterSetMainEvents()
 {
     if (!isAttached()) return;
     const int i = selectedCharacterIndex();
     if (i < 0 || i >= m_charCache.size()) return;
 
-    if (!m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
-        QMessageBox::warning(this, tr("无法设置脚本"),
-                             tr("当前游戏构建未识别脚本执行函数，无法按脚本模板设置。"));
-        return;
-    }
-
     consoleEnsureWords(); // 脚本模板来源：延迟加载 .df 词索引
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const ScriptTemplateProbeResult probe = probeScriptTemplates(
-        &m_dfWords, 3, m_memMgr, m_gameData);
+    const ScriptTemplateProbeResult probe = probeScriptTemplates(&m_dfWords, 3, m_memMgr);
     QApplication::restoreOverrideCursor();
 
     ScriptTemplateDialog picker(&m_dfWords, 3, scriptTemplateSlotName(3),
@@ -821,51 +840,35 @@ void MainWindow::onCharacterSetMainEvents()
     if (picker.exec() != QDialog::Accepted)
         return;
     const QString word = picker.selectedWord().trimmed();
-    QString expr = picker.selectedExpr().trimmed();
     if (word.isEmpty())
         return;
-    if (expr.isEmpty())
-        expr = QStringLiteral("' %1").arg(word);
 
     // 重新读取一次，避免对话框期间角色被替换或缓存过期
     const CharacterData before = m_gameData->readCharacter(i);
-    const quint16 thingId = static_cast<quint16>(before.id[1] & 0xFFFF);
-    if (before.addr == 0 || thingId == 0) {
+    if (before.addr == 0) {
         QMessageBox::warning(this, tr("无法设置脚本"),
-                             tr("当前角色没有绑定实体（角色ID或实体ID为空），"
-                                "无法通过 #thing .character@ 定位角色。"));
+                             tr("当前角色结构地址无效，请刷新角色列表后重试。"));
         return;
     }
 
+    // 直接查询游戏 DeathForth 词典得到脚本字 xt（未加载词经确认后加载来源 .df），
+    // 再写入已逆向的 CharacterData.main_events (+0x2DC)；不使用 #character，也不要求角色绑定实体存在。
+    const quint32 xt = resolveScriptWordXtWithLoad(&m_dfWords, 3, word, m_memMgr, this);
+    if (xt == 0)
+        return;
     const quint32 oldPtr = before.main_events;
-    const QString cmd = QStringLiteral("%1 %2 #thing .character@ .main_events!")
-                            .arg(expr)
-                            .arg(thingId);
-    if (!m_memMgr->ScriptEvaluateStringSafe(cmd)) {
-        QMessageBox::warning(this, tr("设置脚本失败"),
-                             tr("脚本命令发送失败：\n%1").arg(cmd));
+    if (xt == oldPtr) {
+        QMessageBox::warning(this, tr("脚本未生效"),
+                             tr("已选择脚本模板 %1，但 main_events 指针与原值相同，无需修改。")
+                                 .arg(word));
         return;
     }
 
-    // 脚本由 Agent 派发到游戏主线程执行，轮询等指针变化，避免读得太早误报未生效
-    quint32 newPtr = oldPtr;
-    QElapsedTimer timer;
-    timer.start();
-    for (;;) {
-        newPtr = m_gameData->readCharacter(i).main_events;
-        if (newPtr != oldPtr)
-            break;
-        if (timer.elapsed() >= 800)
-            break;
-        QThread::msleep(15);
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    }
-    if (newPtr == oldPtr) {
-        QMessageBox::warning(this, tr("脚本未生效"),
-                             tr("已选择脚本模板 %1，但 main_events 指针没有变化"
-                                "（可能该词不在当前场景/词表，或与原值相同）。\n"
-                                "请查看游戏控制台中的脚本报错。\n命令：%2")
-                                 .arg(word, cmd));
+    m_gameData->modifyCharacter(i, [xt](CharacterData &ch) { ch.main_events = xt; });
+    const quint32 newPtr = m_gameData->readCharacter(i).main_events;
+    if (newPtr != xt) {
+        QMessageBox::warning(this, tr("设置脚本失败"),
+                             tr("main_events 写入后校验失败，请检查角色是否仍然有效。"));
         return;
     }
 
@@ -1053,6 +1056,172 @@ void MainWindow::rebuildEntityBackground(const QList<int> &regions,
         label->setPos(origin.x() + 4, origin.y() + 4);
         m_backgroundGroup->addToGroup(label);
     }
+}
+
+void MainWindow::updateObstacleItems(const QList<int> &regions,
+                                     const QList<MapAreaData> &areaMetas)
+{
+    if (!ui->showObstaclesCheckBox->isChecked()) {
+        if (m_obstacleGroup) {
+            m_entityScene->removeItem(m_obstacleGroup);
+            delete m_obstacleGroup;
+            m_obstacleGroup = nullptr;
+        }
+        m_obstacleSignature.clear();
+        m_obstacleContentSignature.clear();
+        return;
+    }
+
+    QString sig = QStringLiteral("on|") + m_layoutSignature;
+    for (int mapid : regions) {
+        const MapAreaData meta = (mapid >= 0 && mapid < areaMetas.size())
+            ? areaMetas.at(mapid) : MapAreaData();
+        sig += QStringLiteral("%1:%2:%3x%4;")
+                   .arg(mapid)
+                   .arg(meta.cell_data)
+                   .arg(meta.width)
+                   .arg(meta.height);
+    }
+
+    // 元数据未变时再比对单元格内容：同尺寸房间切换可能复用 cell_data 地址，
+    // 门/可交互图块也会原地改写同一块数据，只看指针与宽高会漏刷。
+    auto contentSignature = [&]() {
+        QString content;
+        for (int mapid : regions) {
+            const MapAreaData meta = (mapid >= 0 && mapid < areaMetas.size())
+                ? areaMetas.at(mapid) : MapAreaData();
+            content += QString::number(m_gameData->readMapObstacleContentHash(meta), 16);
+            content += QLatin1Char(';');
+        }
+        return content;
+    };
+
+    const bool metaUnchanged = (sig == m_obstacleSignature && m_obstacleGroup != nullptr);
+    if (metaUnchanged) {
+        const QString content = contentSignature();
+        if (content == m_obstacleContentSignature)
+            return;
+        m_obstacleContentSignature = content;
+    } else {
+        m_obstacleSignature = sig;
+        m_obstacleContentSignature.clear();
+    }
+
+    if (m_obstacleGroup) {
+        m_entityScene->removeItem(m_obstacleGroup);
+        delete m_obstacleGroup;
+        m_obstacleGroup = nullptr;
+    }
+
+    auto *group = new QGraphicsItemGroup();
+    group->setZValue(-5);
+    m_entityScene->addItem(group);
+
+    // 无精灵图的碰撞图块用半透明橙色方块标记
+    QPixmap fallbackMarker(12, 12);
+    fallbackMarker.fill(Qt::transparent);
+    {
+        QPainter p(&fallbackMarker);
+        p.setPen(QPen(QColor(255, 150, 0), 1));
+        p.setBrush(QColor(255, 150, 0, 70));
+        p.drawRect(1, 1, 9, 9);
+    }
+
+    for (int mapid : regions) {
+        const MapAreaData meta = (mapid >= 0 && mapid < areaMetas.size())
+            ? areaMetas.at(mapid) : MapAreaData();
+        if (!meta.valid() || meta.cell_data == 0)
+            continue;
+        const QVector<MapObstacleData> obstacles = m_gameData->readMapObstacles(meta);
+        if (obstacles.isEmpty())
+            continue;
+
+        const QPointF origin = m_regionOffsets.value(mapid, QPointF(0, 0));
+        const qreal scaleX = (meta.scale_x > 0) ? meta.scale_x : 1.0;
+        const qreal scaleY = (meta.scale_y > 0) ? meta.scale_y : 1.0;
+        const qreal cellW = (meta.tile_width > 0 ? meta.tile_width : 16) * scaleX;
+        const qreal cellH = (meta.tile_height > 0 ? meta.tile_height : 16) * scaleY;
+
+        for (const MapObstacleData &ob : obstacles) {
+            bool drewAny = false;
+            const bool hadAnyLayer = (ob.layerCount > 0);
+            // 游戏按精灵帧原始像素尺寸居中绘制：16px 图块占 1 格，special32 等大精灵按原尺寸；
+            // 只有地图区域自身缩放时同步缩放。
+            const qreal spriteScaleX = cellW / 16.0;
+            const qreal spriteScaleY = cellH / 16.0;
+
+            auto addLayerItem = [&](quint32 spriteId, const MapObstacleLayerData &layer,
+                                    const QString &tipPrefix) {
+                QString sheetFile;
+                QImage image = m_spriteAtlas->cellImage(spriteId, &sheetFile);
+                if (image.isNull())
+                    return false;
+                const int targetW = qMax(1, qRound(image.width() * spriteScaleX));
+                const int targetH = qMax(1, qRound(image.height() * spriteScaleY));
+                if (targetW != image.width() || targetH != image.height())
+                    image = image.scaled(targetW, targetH, Qt::IgnoreAspectRatio,
+                                         Qt::FastTransformation);
+                const QPixmap pixmap = QPixmap::fromImage(image);
+                auto *item = new QGraphicsPixmapItem(pixmap);
+                item->setOffset(-pixmap.width() / 2.0, -pixmap.height() / 2.0);
+                QTransform tf;
+                if (layer.flipX)
+                    tf.scale(-1, 1);
+                if (layer.rot)
+                    tf.rotate(90.0 * layer.rot);
+                item->setTransform(tf);
+                item->setPos(origin.x() + (ob.tileX + 0.5) * cellW + layer.offX * scaleX,
+                             origin.y() + (ob.tileY + 0.5) * cellH - layer.offY * scaleY);
+                item->setZValue(-5);
+                item->setAcceptedMouseButtons(Qt::NoButton);
+                item->setFlag(QGraphicsItem::ItemIsSelectable, false);
+                item->setToolTip(QString(MainWindow::tr("%1：图块%2 | 区域：%3\n格子：%4, %5\n精灵：%6 (%7)"))
+                                     .arg(tipPrefix)
+                                     .arg(ob.tileId)
+                                     .arg(mapid)
+                                     .arg(ob.tileX)
+                                     .arg(ob.tileY)
+                                     .arg(spriteId)
+                                     .arg(sheetFile));
+                group->addToGroup(item);
+                return true;
+            };
+
+            for (int li = 0; li < ob.layerCount; ++li) {
+                const MapObstacleLayerData &layer = ob.layers[li];
+                if (addLayerItem(layer.spriteId, layer, tr("障碍物")))
+                    drewAny = true;
+                // 游戏 id13 货架回调：layer3 且 tile+0x10D 非 0 时额外叠加 frame+16
+                if (ob.tileId == 13 && layer.layer == 3 && ob.shelfOverlay != 0) {
+                    if (addLayerItem(static_cast<quint32>(layer.spriteId) + 16,
+                                     layer, tr("货架上层")))
+                        drewAny = true;
+                }
+            }
+
+            if (drewAny || !hadAnyLayer)
+                continue;
+
+            // 有图层但图集里找不到对应帧时，用半透明橙色方块占位
+            auto *marker = new QGraphicsPixmapItem(fallbackMarker);
+            marker->setOffset(-fallbackMarker.width() / 2.0,
+                              -fallbackMarker.height() / 2.0);
+            marker->setPos(origin.x() + (ob.tileX + 0.5) * cellW,
+                           origin.y() + (ob.tileY + 0.5) * cellH);
+            marker->setZValue(-5);
+            marker->setAcceptedMouseButtons(Qt::NoButton);
+            marker->setFlag(QGraphicsItem::ItemIsSelectable, false);
+            marker->setToolTip(QString(tr("障碍物：图块%1 | 区域：%2\n格子：%3, %4"))
+                                   .arg(ob.tileId)
+                                   .arg(mapid)
+                                   .arg(ob.tileX)
+                                   .arg(ob.tileY));
+            group->addToGroup(marker);
+        }
+    }
+    m_obstacleGroup = group;
+    if (!metaUnchanged)
+        m_obstacleContentSignature = contentSignature();
 }
 
 void MainWindow::ensureEntityItems(int poolSize)
@@ -1246,26 +1415,6 @@ void MainWindow::spawnFromRequest(const SpawnRequest &request, const QPointF &sc
         }
     });
 
-    // 新建时通过“选择脚本…”录入的脚本词：实体已存在，交给游戏解释器现场绑定
-    const quint32 createdThingId = m_gameData->readThing(ptr).id;
-    bool scriptBindSent = false;
-    for (int i = 0; i < 3 && createdThingId != 0; ++i) {
-        if (request.scriptExpr[i].isEmpty())
-            continue;
-        if (!m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
-            statusBar()->showMessage(tr("此游戏构建未能识别脚本执行函数，脚本未绑定"), 5000);
-            break;
-        }
-        const QString setter = QString::fromLatin1(
-            i == 0 ? ".cyoa!" : (i == 1 ? ".events!" : ".action!"));
-        const QString cmd = QStringLiteral("%1 %2 #thing %3")
-                                .arg(request.scriptExpr[i])
-                                .arg(createdThingId)
-                                .arg(setter);
-        if (m_memMgr->ScriptEvaluateStringSafe(cmd))
-            scriptBindSent = true;
-    }
-
     bool templateApplied = false;
     if (newCharSlot && request.templateThingAddr) {
         // 立即覆盖一次；游戏有时会在生成后的下一帧初始化角色，延迟再覆盖一次
@@ -1284,8 +1433,7 @@ void MainWindow::spawnFromRequest(const SpawnRequest &request, const QPointF &sc
     }
 
     statusBar()->showMessage(templateApplied ? tr("已生成实体（已应用模板角色）")
-                                             : (scriptBindSent ? tr("已生成实体（已发送脚本绑定）")
-                                                               : tr("已生成实体")));
+                                             : tr("已生成实体"));
 }
 
 // 从模板人类复制角色数据到新实体的角色槽。
@@ -1480,6 +1628,7 @@ void MainWindow::refreshEntityView()
 
     const int poolSize = m_gameData->maxThings();
     ensureEntityItems(poolSize);
+    updateObstacleItems(sortedRegions, areaMetas);
 
     if (!m_leaderMarker) {
         m_leaderMarker = new QGraphicsPixmapItem(m_leaderPixmap);
@@ -1551,19 +1700,10 @@ void MainWindow::refreshEntityView()
                 pixmap = m_projectilePixmap;
             } else if (iconType == 3) {
                 // 物体（家具/车辆/武器/掉落物/特殊拾取）：直接使用精灵图，不再用类别图标。
-                // 以 16px 精灵对应 24px 图标为基准按原尺寸等比缩放，
-                // 车辆等大物体不会被压成家具大小。
+                // 按游戏原始像素尺寸显示，与 16px 地图图块和障碍物保持同一比例。
                 QImage image = m_spriteAtlas->spriteImage(th.spriteid);
-                if (!image.isNull()) {
-                    constexpr double kSpriteBase = 16.0;
-                    constexpr double kIconBase = 24.0;
-                    const double scale = kIconBase / kSpriteBase;
-                    const int w = qMax(1, qRound(image.width() * scale));
-                    const int h = qMax(1, qRound(image.height() * scale));
-                    image = image.scaled(w, h, Qt::IgnoreAspectRatio,
-                                         Qt::FastTransformation);
+                if (!image.isNull())
                     pixmap = QPixmap::fromImage(image);
-                }
             }
 
             // 没取到图标，或物体精灵图缺失/整帧透明时，统一用 Item.png
@@ -1589,10 +1729,11 @@ void MainWindow::refreshEntityView()
         item->setPos(pos);
         item->setData(0, QVariant::fromValue(th.addr)); // 地址可能变化（池槽位固定）
         item->setData(1, QVariant::fromValue(th.id));
-        item->setToolTip(QString(tr("ID: %1 | %2 | 区域：%3\nX: %4 Y: %5 Z: %6"))
+        item->setToolTip(QString(tr("ID: %1 | %2 | 区域：%3\n地址：0x%4\nX: %5 Y: %6 Z: %7"))
                              .arg(th.id)
                              .arg(th.typeString)
                              .arg(th.mapid)
+                             .arg(static_cast<qulonglong>(th.addr), 8, 16, QChar('0'))
                              .arg(th.vec3d[0][0], 0, 'f', 1)
                              .arg(th.vec3d[0][1], 0, 'f', 1)
                              .arg(th.vec3d[0][2], 0, 'f', 1));
@@ -2116,27 +2257,30 @@ void MainWindow::onCmdSend(){
     m_cmdHistoryPos = static_cast<int>(m_cmdHistory.size());
     m_cmdHistoryDraft.clear();
 
-    ui->cmdplainTextEdit->clear();
     consoleAppend(QStringLiteral("> ") + line);
 
-    if (consoleRunBuiltin(line))
+    if (consoleRunBuiltin(line)) {
+        ui->cmdplainTextEdit->clear();
         return;
+    }
 
+    // 发送前校验失败时保留输入内容，附加后可直接回车重发
     if (!isAttached()) {
-        consoleAppend(tr("未附加游戏，命令未发送"), true);
+        consoleAppend(tr("未附加游戏，命令未发送（输入已保留）"), true);
         statusBar()->showMessage(tr("未附加游戏"), 4000);
         return;
     }
     if (!m_memMgr->hasFunction(GameResolver::Function::ScriptEvaluateStringSafe)) {
-        consoleAppend(tr("当前构建未能识别脚本执行函数，命令未发送"), true);
+        consoleAppend(tr("当前构建未能识别脚本执行函数，命令未发送（输入已保留）"), true);
         return;
     }
 
+    ui->cmdplainTextEdit->clear();
     if (m_memMgr->ScriptEvaluateStringSafe(line)) {
         consoleAppend(tr("已发送"));
         statusBar()->showMessage(tr("已发送命令"));
     } else {
-        consoleAppend(tr("发送失败（脚本执行返回失败）"), true);
+        consoleAppend(tr("发送失败（脚本执行未成功）"), true);
         statusBar()->showMessage(tr("发送命令失败"));
     }
 }
@@ -2150,8 +2294,12 @@ void MainWindow::consoleAppend(const QString &text, bool error)
 
 void MainWindow::consoleEnsureWords()
 {
-    if (!m_dfWordDir.isEmpty() && m_dfWords.scannedDir() != m_dfWordDir)
+    if (!m_dfWordDir.isEmpty() && m_dfWords.scannedDir() != m_dfWordDir) {
+        // 首次扫描要读取全部 .df 与 prog.exe 词表，可能耗时，统一在此显示等待光标
+        QApplication::setOverrideCursor(Qt::WaitCursor);
         m_dfWords.rebuild(m_dfWordDir);
+        QApplication::restoreOverrideCursor();
+    }
 }
 
 void MainWindow::consoleHelp(const QString &keyword)
@@ -2167,6 +2315,7 @@ void MainWindow::consoleHelp(const QString &keyword)
         consoleAppend(tr("  /native [关键词] 列出可直接调用的原生词（来自 prog.exe）"));
         consoleAppend(tr("  /history         显示本次会话发送过的命令"));
         consoleAppend(tr("  /clear           清空本输出区"));
+        consoleAppend(tr("  /reload          重新扫描 .df 与 prog.exe，重建词索引（改脚本/重载 mod 后用）"));
         consoleAppend(tr("注意：脚本的打印输出仍显示在游戏自己的控制台里。"));
         if (m_dfWords.isEmpty()) {
             consoleAppend(tr("未找到 DeathForth 脚本或原生词（%1），只能使用内置命令。")
@@ -2177,6 +2326,8 @@ void MainWindow::consoleHelp(const QString &keyword)
                               .arg(m_dfWords.wordCount())
                               .arg(m_dfWords.fileCount()));
             consoleAppend(tr("脚本词只有在根命名空间里才能直接输入；blurb、事件等内部词输入后会报 not found，属正常现象。"));
+            if (m_dfWordDir.isEmpty())
+                consoleAppend(tr("未附加游戏：以上词索引缓存自上次附加，重新附加后会自动重建。"));
         }
         return;
     }
@@ -2232,7 +2383,7 @@ void MainWindow::consoleComplete()
         // 斜杠前缀补全内置命令
         const QStringList builtins{QStringLiteral("/help"), QStringLiteral("/words"),
                                    QStringLiteral("/native"), QStringLiteral("/history"),
-                                   QStringLiteral("/clear")};
+                                   QStringLiteral("/clear"), QStringLiteral("/reload")};
         for (const QString &builtin : builtins) {
             if (builtin.startsWith(prefix, Qt::CaseInsensitive))
                 matches.append(builtin);
@@ -2273,9 +2424,9 @@ void MainWindow::consoleComplete()
     }
 
     if (!insert.isEmpty()) {
-        text.replace(start, cursor - start, insert);
-        ui->cmdplainTextEdit->setText(text);
-        ui->cmdplainTextEdit->setCursorPosition(start + insert.size());
+        // 用选区替换而不是 setText，保留撤销栈并把光标留在补全词末尾
+        ui->cmdplainTextEdit->setSelection(start, cursor - start);
+        ui->cmdplainTextEdit->insert(insert);
     }
 
     if (scriptOnly)
@@ -2303,19 +2454,21 @@ void MainWindow::consoleHistoryStep(int step)
 
 bool MainWindow::consoleRunBuiltin(const QString &line)
 {
-    // 内置命令统一用 / 前缀：游戏脚本里存在 words / clear 等同名词，
-    // 无前缀一律原样发给游戏，避免被误吞。
-    if (!line.startsWith(QLatin1Char('/')))
+    // 内置命令统一用 "/ + 字母或 ?" 前缀：游戏脚本里存在 words / clear 等同名词，
+    // 无前缀一律原样发给游戏；单独的 "/" 或 "/ 2" 是 Forth 除法，不应被误吞。
+    if (line.size() < 2 || line.at(0) != QLatin1Char('/')
+        || !(line.at(1).isLetter() || line.at(1) == QLatin1Char('?')))
         return false;
 
-    QString cmd = line;
-    QString arg;
-    const int space = line.indexOf(QLatin1Char(' '));
-    if (space > 0) {
-        cmd = line.left(space);
-        arg = line.mid(space + 1).trimmed();
+    int sep = -1;
+    for (int i = 0; i < line.size(); ++i) {
+        if (line.at(i).isSpace()) {
+            sep = i;
+            break;
+        }
     }
-    cmd = cmd.mid(1).toLower();
+    const QString cmd = (sep > 0 ? line.left(sep) : line).mid(1).toLower();
+    const QString arg = sep > 0 ? line.mid(sep + 1).trimmed() : QString();
 
     if (cmd == QLatin1String("help") || cmd == QLatin1String("?")) {
         consoleHelp(arg);
@@ -2363,6 +2516,20 @@ bool MainWindow::consoleRunBuiltin(const QString &line)
     }
     if (cmd == QLatin1String("clear")) {
         ui->cmdLogplainTextEdit->clear();
+        return true;
+    }
+    if (cmd == QLatin1String("reload")) {
+        if (m_dfWordDir.isEmpty()) {
+            consoleAppend(tr("未附加游戏，无法重建词索引"), true);
+            return true;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        m_dfWords.rebuild(m_dfWordDir);
+        QApplication::restoreOverrideCursor();
+        consoleAppend(tr("词索引已重建：原生词 %1 个，脚本词 %2 个（来自 %3 个 .df 文件）。")
+                          .arg(m_dfWords.nativeCount())
+                          .arg(m_dfWords.wordCount())
+                          .arg(m_dfWords.fileCount()));
         return true;
     }
     // 未知的斜杠命令不发给游戏，避免误触发脚本报错

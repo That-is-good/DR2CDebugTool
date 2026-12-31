@@ -44,6 +44,7 @@ enum class Command : std::uint16_t {
     Shutdown = 11,
     DragMove = 12,
     SetFocusKeep = 13,
+    ScriptLookup = 14,
 };
 
 enum class Status : std::uint32_t {
@@ -143,6 +144,10 @@ struct LayoutInfo {
     std::uint32_t cameraMapLayerRva;
     std::uint32_t playerThingArrayRva;
 
+    // DeathForth 解释器静态对象与原生查词函数
+    std::uint32_t scriptVmRva;
+    std::uint32_t scriptLookupRva;
+
     std::uint32_t thingStride;
     std::uint32_t characterStride;
     std::uint32_t weaponStride;
@@ -159,6 +164,17 @@ struct LayoutInfo {
 // payload = CallRequest + argCount 个 uint64 参数。
 // 特殊约定：functionId == ScriptEvaluateStringSafe 时忽略 args[0]，
 // 参数之后剩余字节被视为 UTF-8 脚本字符串（不需要 NUL 结尾）。
+// ---------------- ScriptLookup ----------------
+// 请求：queryCount(u32)，随后每个查询：
+//   wordLen(u32) + wordLen 字节 UTF-8 词名
+//   scopeCount(u32)，随后每个作用域名：len(u32) + 字节（外层→内层命名空间名）
+// 响应：按查询顺序排列的 queryCount 个 ScriptLookupResult。
+struct ScriptLookupResult {
+    std::uint32_t found;
+    std::uint32_t xt;    // 词条 value，即脚本字指针
+    std::uint32_t nsKey; // 命中词条所属命名空间键
+};
+
 struct CallRequest {
     std::uint32_t functionId;
     std::uint32_t argCount;
